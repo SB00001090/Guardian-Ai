@@ -165,17 +165,33 @@ class GuardianService:
     def disclaimer(self, locale: str = "zh-TW") -> dict[str, str]:
         return get_disclaimer(locale)
 
-    def quality_gate(self, score: float) -> dict[str, Any]:
-        passed = score >= self.settings.min_quality_score
+    def quality_gate(
+        self,
+        score: float,
+        scorer_passed: bool | None = None,
+    ) -> dict[str, Any]:
+        """Accept a score at or above min_quality_score.
+
+        Image generation passes ``scorer_passed`` so pixel/prompt failures stay
+        failures even when the numeric score clears the threshold. The HTTP
+        gate omits it and keeps the score-only decision.
+        """
+        score = float(score)
+        score_ok = score >= self.settings.min_quality_score
+        passed = score_ok if scorer_passed is None else (score_ok and scorer_passed)
         toddler = self.toddler.record_quality_result(passed=passed, score=score)
-        return {
+        result: dict[str, Any] = {
             "score": score,
             "threshold": self.settings.min_quality_score,
             "passed": passed,
+            "score_ok": score_ok,
             "status": "pass" if passed else "fail",
             "action": None if passed else "retry_generation",
             "toddler": toddler.get("status"),
         }
+        if scorer_passed is not None:
+            result["scorer_passed"] = scorer_passed
+        return result
 
     def toddler_status(self) -> dict[str, Any]:
         return self.toddler.status()
