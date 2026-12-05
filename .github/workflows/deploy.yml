@@ -42,10 +42,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Load test database schema
+        run: node scripts/ci-load-test-db.mjs
+        env:
+          MYSQL_PWD: root
+          MYSQL_DATABASE: monsterai
+
       - name: Run tests
         run: pnpm test
         env:
-          DATABASE_URL: mysql://root:root@localhost:3306/monsterai
+          DATABASE_URL: mysql://root:root@127.0.0.1:3306/monsterai
 
       - name: Build project
         run: pnpm build
