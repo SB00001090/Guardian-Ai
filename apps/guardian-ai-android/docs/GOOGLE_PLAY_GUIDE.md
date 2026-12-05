@@ -1,11 +1,11 @@
-# Google Play 上架指南 — Monster Call Guard
+# Google Play 上架指南 — Guardian Ai
 
-**Developed by Suckbob | Monster AI Ecosystem**
+**Developed by Suckbob | Guardian Ai**
 
 ## 1. 生成 AAB
 
 ```bash
-cd apps/monstercallguard-android
+cd apps/guardian-ai-android
 gradlew.bat bundleRelease
 ```
 
@@ -15,11 +15,10 @@ gradlew.bat bundleRelease
 
 ### App 內容
 - [ ] 隱私政策 URL（上傳 `PRIVACY_POLICY.md` 至 GitHub Pages 或網站）
-- [ ] 資料安全表單：聲明收集位置（防盜）、電話（來電篩選）
-- [ ] 背景位置聲明影片/說明（必填）
+- [ ] 資料安全表單：本機偏好、E2E 同步 bundle。無位置、無通話紀錄
 
 ### 一次性產品
-- Product ID: `monster_callguard_lifetime`
+- Product ID: `guardian_ai_lifetime`
 - 類型：In-app product (one-time)
 - **區域定價建議：**
   - 香港 HKD 88
@@ -35,9 +34,8 @@ gradlew.bat bundleRelease
 
 | 項目 | 狀態 |
 |------|------|
-| Call screening 權限說明 | 必填於商店描述 |
-| POST_NOTIFICATIONS | Android 13+ |
-| ACCESS_BACKGROUND_LOCATION | 防盜功能 + 影片 |
+| 無 Call Screening / 無位置權限 | 商店描述不要寫來電過濾或防盜追蹤 |
+| POST_NOTIFICATIONS | 連線中斷與同步結果，Android 13+ |
 | Billing permission | `com.android.vending.BILLING` |
 | 無誤導性一次性付費描述 | 強調無訂閱 |
 | targetSdk 34 | ✅ |
@@ -45,17 +43,17 @@ gradlew.bat bundleRelease
 
 ## 4. 商店描述要點（中英）
 
-**EN:** One-time purchase. 7-day free trial. Local AI call guard. Anti-theft with WiFi/GPS (no SIM required). Connects to your Monster AI at home.
+**EN:** One-time purchase. 7-day free trial. Connects to your home Monster AI over Cloudflare Tunnel HTTPS or USB. End-to-end encrypted sync.
 
-**ZH:** 一次付費永久使用，無訂閱。7 日免費試用。本地 AI 來電守衛。防盜追蹤（拔出 SIM 仍可用 WiFi/GPS）。
+**ZH:** 一次付費永久使用，無訂閱。7 日免費試用。以 Cloudflare Tunnel 或 USB 連接家中 Monster AI，端到端加密同步。
 
 ## 5. 截圖 Placeholder
 
 1. Home — neon dashboard + trial countdown
 2. Paywall — regional price + lifetime unlock
 3. Privacy — transparency dashboard
-4. Anti-theft — SIM status + location toggle
-5. Call block — rejected scam call notification
+4. Guardian sync — bundle progress
+5. Privacy — security notice
 
 ## 6. 內部測試軌道
 

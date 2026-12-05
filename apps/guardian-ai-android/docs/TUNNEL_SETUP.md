@@ -1,6 +1,6 @@
-# Cloudflare Tunnel 設定 — Monster AI Call Guard
+# Cloudflare Tunnel 設定 — Guardian Ai
 
-**Developed by Suckbob | Monster AI Call Guard**
+**Developed by Suckbob | Guardian Ai**
 
 ## 架構
 
@@ -44,23 +44,15 @@ https://requirements-controversy-length-pam.trycloudflare.com
 
 ### 3. 儲存 URL（可選）
 
-```powershell
-scripts\callguard\save-tunnel-url.ps1 -Url "https://xxx.trycloudflare.com"
-```
-
-### 4. 查詢連線狀態
-
-```powershell
-scripts\callguard\show-connection.ps1
-```
+Tunnel URL 由 `run-tunnel.bat` 印出。在 App 的 Cloudflare Tunnel URL 欄貼上並儲存。
 
 ## Android App 設定
 
-1. 安裝 `dist/MonsterCallGuard-v1.2.0-signed.apk`
+1. 安裝 Guardian Ai APK（`apps/guardian-ai-android`，`gradlew assembleRelease`）
 2. 開啟 App → **Cloudflare Tunnel URL** 欄位
 3. 貼上完整 `https://xxx.trycloudflare.com`（**勿加 :7860**）
 4. 按 **儲存 Tunnel URL** → **測試連線**
-5. 設為來電過濾 App → 啟動背景保護
+5. 首頁會顯示上次成功時間、離線快取，並在斷線後自動重試 USB 與 Tunnel
 
 ## 連線範例（Kotlin / Retrofit）
 
@@ -85,31 +77,17 @@ val api = Retrofit.Builder()
 val health = client.newCall(
     Request.Builder().url("${baseUrl}health").get().build()
 ).execute()
-
-// 來電分析
-val body = JSONObject()
-    .put("number", "+85291234567")
-    .put("display_name", "財務公司")
-    .put("deep", true)
-    .toString()
-    .toRequestBody("application/json".toMediaType())
-
-client.newCall(
-    Request.Builder()
-        .url("${baseUrl}api/callguard/analyze")
-        .post(body)
-        .build()
-).execute()
 ```
 
 ## 自動重連與離線快取
 
 | 機制 | 說明 |
 |------|------|
-| `RetryInterceptor` | 瞬斷重試 3 次，指數退避 |
-| `ConnectionHealthWorker` | 每 30 分鐘背景探測 `/health` |
-| `threat_db.json` 快取 | Tunnel 離線時仍可用本機規則庫 |
-| 連線狀態 UI | CONNECTED / DEGRADED / OFFLINE |
+| `RetryInterceptor` | 手動測試與同步：瞬斷重試 3 次 |
+| 前景自動重試 | 未連線時 5s 起指數退避，上限 60s；已連線每 60s 輕量探測 |
+| `ConnectionHealthWorker` | 每 30 分鐘背景探測 `/health`，中斷時通知 |
+| `last_health.json` | 只在畫面上顯示摘要，不顯示原始 JSON |
+| 連線狀態 UI | CONNECTED / CONNECTING / DEGRADED / OFFLINE / NOT_CONFIGURED |
 
 ## 注意事項
 

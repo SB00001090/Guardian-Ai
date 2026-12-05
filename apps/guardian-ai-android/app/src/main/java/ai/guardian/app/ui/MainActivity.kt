@@ -4,6 +4,7 @@ import ai.guardian.app.billing.BillingManager
 import ai.guardian.app.billing.TrialManager
 import ai.guardian.app.network.ConnectionManager
 import ai.guardian.app.network.ConnectionState
+import ai.guardian.app.network.ConnectionStatus
 import ai.guardian.app.network.HomeMonsterClient
 import ai.guardian.app.network.TunnelConnection
 import ai.guardian.app.sync.SyncScheduler
@@ -24,6 +25,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +37,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -62,13 +68,30 @@ class MainActivity : ComponentActivity() {
         requestRuntimePermissions()
         SyncScheduler.schedule(this)
 
-        lifecycleScope.launch { connectionManager.probeHealth() }
+        lifecycleScope.launch(Dispatchers.IO) { connectionManager.probeHealth() }
 
         setContent {
             GuardianAiTheme {
                 val nav = rememberNavController()
                 val connState by connectionManager.state.collectAsState()
                 val connMode by connectionManager.mode.collectAsState()
+                val lastOkAt by connectionManager.lastOkAt.collectAsState()
+                val cacheSummary by connectionManager.cacheSummary.collectAsState()
+                val reconnectAttempt by connectionManager.reconnectAttempt.collectAsState()
+                LaunchedEffect(Unit) {
+                    while (isActive) {
+                        val connected = connectionManager.state.value == ConnectionState.CONNECTED
+                        delay(
+                            ConnectionStatus.waitBeforeNextProbe(
+                                connected,
+                                connectionManager.reconnectAttempt.value,
+                            ),
+                        )
+                        withContext(Dispatchers.IO) {
+                            connectionManager.probeHealth(quiet = connected, fast = true)
+                        }
+                    }
+                }
                 Scaffold { pad ->
                     NavHost(nav, "home", Modifier.padding(pad)) {
                         composable("home") {
@@ -78,6 +101,9 @@ class MainActivity : ComponentActivity() {
                                 connectionState = connState,
                                 connectionMode = connMode,
                                 trialLabel = trialLabel,
+                                lastOkLabel = ConnectionStatus.formatAge(System.currentTimeMillis(), lastOkAt),
+                                cacheHint = cacheSummary?.let { "離線快取 · $it" },
+                                reconnectLabel = ConnectionStatus.reconnectLabel(connState, reconnectAttempt),
                                 onTunnelChange = { tunnelUrl = it },
                                 onSave = { saveTunnel() },
                                 onTest = { testConnection() },
@@ -137,14 +163,18 @@ class MainActivity : ComponentActivity() {
         tunnelUrl = saved
         Toast.makeText(this, "已儲存 Tunnel URL", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            statusText = HomeMonsterClient(this@MainActivity).testConnection()
+            statusText = withContext(Dispatchers.IO) {
+                HomeMonsterClient(this@MainActivity).testConnection()
+            }
         }
     }
 
     private fun testConnection() {
         lifecycleScope.launch {
             statusText = "測試連線中…"
-            statusText = HomeMonsterClient(this@MainActivity).testConnection()
+            statusText = withContext(Dispatchers.IO) {
+                HomeMonsterClient(this@MainActivity).testConnection()
+            }
         }
     }
 
