@@ -3,6 +3,7 @@ package ai.guardian.app.sync
 import ai.guardian.app.guardian.GuardianCredentials
 import ai.guardian.app.guardian.GuardianSyncClient
 import ai.guardian.app.network.ConnectionManager
+import ai.guardian.app.notify.GuardianNotifier
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -10,8 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Background Guardian preferences sync when E2E passphrase is remembered.
- * Developed by Suckbob | Monster Guardian AI
+ * Background Guardian preferences sync when the E2E passphrase is remembered.
+ * Developed by Suckbob | Guardian Ai
  */
 class GuardianSyncWorker(
     context: Context,
@@ -42,7 +43,9 @@ class GuardianSyncWorker(
             deviceId = creds.deviceId(applicationContext),
         )
 
-        if (result?.optBoolean("ok") == true) Result.success()
-        else Result.retry()
+        val ok = result?.optBoolean("ok") == true
+        val detail = if (ok) "preferences 已加密上傳" else SyncProgress.failureDetail(result)
+        GuardianNotifier.syncResult(applicationContext, ok, detail)
+        if (ok) Result.success() else Result.retry()
     }
 }

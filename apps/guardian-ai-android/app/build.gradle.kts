@@ -20,8 +20,8 @@ android {
         applicationId = "ai.guardian.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.4.0"
+        versionCode = 15
+        versionName = "1.4.1"
         buildConfigField("String", "BILLING_PRODUCT_LIFETIME", "\"guardian_ai_lifetime\"")
         buildConfigField("int", "TRIAL_DAYS", "7")
         resourceConfigurations += listOf("en", "zh-rTW")

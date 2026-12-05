@@ -13,14 +13,6 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-enum class ConnectionState {
-    NOT_CONFIGURED,
-    CONNECTING,
-    CONNECTED,
-    OFFLINE,
-    DEGRADED,
-}
-
 /** USB adb reverse + Cloudflare Tunnel. Developed by Suckbob | Guardian Ai */
 class ConnectionManager private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -35,6 +27,15 @@ class ConnectionManager private constructor(context: Context) {
 
     private val _lastMessage = MutableStateFlow("")
     val lastMessage: StateFlow<String> = _lastMessage.asStateFlow()
+
+    private val _lastOkAt = MutableStateFlow<Long?>(null)
+    val lastOkAt: StateFlow<Long?> = _lastOkAt.asStateFlow()
+
+    private val _cacheSummary = MutableStateFlow<String?>(null)
+    val cacheSummary: StateFlow<String?> = _cacheSummary.asStateFlow()
+
+    private val _reconnectAttempt = MutableStateFlow(0)
+    val reconnectAttempt: StateFlow<Int> = _reconnectAttempt.asStateFlow()
 
     private val apiRef = AtomicReference<MonsterApiService?>(null)
     private val clientRef = AtomicReference<OkHttpClient?>(null)
@@ -62,7 +63,9 @@ class ConnectionManager private constructor(context: Context) {
 
     init {
         migrateLegacyPrefs()
-        _state.value = ConnectionState.OFFLINE
+        _lastOkAt.value = prefs.getLong(KEY_LAST_OK, 0L).takeIf { it > 0L }
+        _cacheSummary.value = ConnectionStatus.summarizeHealth(readCachedHealth())
+        _state.value = ConnectionStatus.offlineState(_cacheSummary.value != null)
     }
 
     fun getTunnelUrl(): String? {
@@ -82,7 +85,7 @@ class ConnectionManager private constructor(context: Context) {
     }
 
     /** Active base URL from last probe, or quick USB/Tunnel resolve. */
-    fun getBaseUrl(): String? {
+    fun getBaseUrl(): String? = synchronized(this) {
         activeBaseUrl?.let { return it }
         if (probeUrl(UsbBridgeConnection.BASE_URL, fast = true)) {
             activeBaseUrl = UsbBridgeConnection.BASE_URL
@@ -99,18 +102,31 @@ class ConnectionManager private constructor(context: Context) {
         return null
     }
 
-    fun probeHealth(): Boolean {
-        _state.value = ConnectionState.CONNECTING
-        if (probeUrl(UsbBridgeConnection.BASE_URL, fast = false)) {
+    /**
+     * Probe USB, then the saved Tunnel.
+     * [quiet] keeps a live CONNECTED label during the keepalive check.
+     * Calls are serialized so the foreground loop and a manual test cannot
+     * overwrite each other's state mid-probe.
+     */
+    fun probeHealth(quiet: Boolean = false, fast: Boolean = false): Boolean = synchronized(this) {
+        val showConnecting = !quiet || _state.value != ConnectionState.CONNECTED
+        if (showConnecting) _state.value = ConnectionState.CONNECTING
+        if (probeUrl(UsbBridgeConnection.BASE_URL, fast = fast)) {
             return markConnected(UsbBridgeConnection.BASE_URL, ConnectionMode.USB_LOCAL, "USB 本機模式 · adb reverse")
         }
         val tunnel = getTunnelUrl()
-        if (!tunnel.isNullOrBlank() && probeUrl(tunnel, fast = false)) {
+        if (!tunnel.isNullOrBlank() && probeUrl(tunnel, fast = fast)) {
             return markConnected(tunnel, ConnectionMode.TUNNEL_REMOTE, "Tunnel 遠端模式 · Monster AI 就緒")
         }
         if (tunnel.isNullOrBlank()) {
             _mode.value = ConnectionMode.NONE
-            _state.value = ConnectionState.NOT_CONFIGURED
+            _cacheSummary.value = ConnectionStatus.summarizeHealth(readCachedHealth())
+            _state.value = if (_cacheSummary.value != null) {
+                ConnectionState.DEGRADED
+            } else {
+                ConnectionState.NOT_CONFIGURED
+            }
+            _reconnectAttempt.value = _reconnectAttempt.value + 1
             _lastMessage.value = "請 USB 連接電腦並執行 install-apk-adb.bat，或貼上 Tunnel URL"
             return false
         }
@@ -119,8 +135,8 @@ class ConnectionManager private constructor(context: Context) {
     }
 
     fun testConnectionMessage(): String {
-        val cached = readCachedHealth()
         val live = probeHealth()
+        val cached = _cacheSummary.value
         return if (live) {
             val modeHint = when (_mode.value) {
                 ConnectionMode.USB_LOCAL -> "模式：USB 本機（adb reverse）"
@@ -130,9 +146,10 @@ class ConnectionManager private constructor(context: Context) {
             "$modeHint\n${_lastMessage.value}"
         } else {
             val tunnel = getTunnelUrl()
+            val cacheLine = cached?.let { "\n離線快取：$it" }.orEmpty()
             when {
-                tunnel.isNullOrBlank() -> TunnelConnection.setupHint()
-                cached != null -> "${_lastMessage.value}\n離線快取：${cached.take(60)}"
+                tunnel.isNullOrBlank() -> TunnelConnection.setupHint() + cacheLine
+                cached != null -> "${_lastMessage.value}$cacheLine"
                 else -> "${_lastMessage.value}\n${TunnelConnection.failureHint()}"
             }
         }
@@ -143,9 +160,12 @@ class ConnectionManager private constructor(context: Context) {
         _mode.value = mode
         _state.value = ConnectionState.CONNECTED
         _lastMessage.value = msg
+        val now = System.currentTimeMillis()
+        _lastOkAt.value = now
+        _reconnectAttempt.value = 0
         prefs.edit()
             .putString(KEY_ACTIVE_MODE, mode.name)
-            .putLong(KEY_LAST_OK, System.currentTimeMillis())
+            .putLong(KEY_LAST_OK, now)
             .apply()
         apiRef.set(null)
         lastBoundBase = base
@@ -171,6 +191,8 @@ class ConnectionManager private constructor(context: Context) {
 
     private fun cacheHealthSnapshot(body: String) {
         File(cacheDir, "last_health.json").writeText(body)
+        _cacheSummary.value = ConnectionStatus.summarizeHealth(body)
+        prefs.edit().putLong(KEY_CACHE_AT, System.currentTimeMillis()).apply()
     }
 
     private fun readCachedHealth(): String? {
@@ -180,8 +202,9 @@ class ConnectionManager private constructor(context: Context) {
 
     private fun markOffline(msg: String) {
         activeBaseUrl = null
-        val hadCache = readCachedHealth() != null
-        _state.value = if (hadCache) ConnectionState.DEGRADED else ConnectionState.OFFLINE
+        _cacheSummary.value = ConnectionStatus.summarizeHealth(readCachedHealth())
+        _state.value = ConnectionStatus.offlineState(_cacheSummary.value != null)
+        _reconnectAttempt.value = _reconnectAttempt.value + 1
         _lastMessage.value = "連線失敗: $msg · USB: install-apk-adb.bat / 遠端: run-tunnel.bat"
     }
 
@@ -231,6 +254,7 @@ class ConnectionManager private constructor(context: Context) {
         private const val KEY_SAVED_AT = "tunnel_saved_at"
         private const val KEY_LAST_OK = "tunnel_last_ok"
         private const val KEY_ACTIVE_MODE = "connection_mode"
+        private const val KEY_CACHE_AT = "health_cache_at"
         private const val KEY_MIGRATED_V4 = "connection_v4_migrated"
 
         @Volatile
