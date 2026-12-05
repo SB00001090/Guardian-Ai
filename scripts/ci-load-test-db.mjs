@@ -1,11 +1,11 @@
 /**
  * Load the SQL the chat tests need into the empty GitHub Actions MySQL service.
- * Drizzle breakpoint comments are not SQL.
+ * drizzle/all_migrations.sql has no characters table, so the later ALTER that
+ * adds characters.pythonId is not applied here. Chat inserts only need the
+ * conversation columns from the current Drizzle schema.
  */
 import fs from "node:fs";
 import mysql from "mysql2/promise";
-
-const files = ["drizzle/all_migrations.sql", "drizzle/0019_chat_db_integration.sql"];
 
 const conn = await mysql.createConnection({
   host: "127.0.0.1",
@@ -16,15 +16,17 @@ const conn = await mysql.createConnection({
   multipleStatements: true,
 });
 
-for (const file of files) {
-  const sql = fs
-    .readFileSync(file, "utf8")
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("-->"))
-    .join("\n");
-  await conn.query(sql);
-}
+const schema = fs
+  .readFileSync("drizzle/all_migrations.sql", "utf8")
+  .split("\n")
+  .filter((line) => !line.trim().startsWith("-->"))
+  .join("\n");
+await conn.query(schema);
 
+await conn.query("ALTER TABLE `conversations` ADD COLUMN `characterId` int NULL");
+await conn.query(
+  "ALTER TABLE `conversations` ADD COLUMN `pythonSessionId` varchar(255) NULL",
+);
 await conn.query(
   "INSERT INTO users (id, openId, role) VALUES (1, 'test-user-1', 'user')",
 );
