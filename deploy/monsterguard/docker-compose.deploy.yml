@@ -1,0 +1,15 @@
+# Runtime image is loaded on the target before `docker compose up`.
+# The token is supplied by an env file on that machine, not by this file.
+services:
+  monsterguard:
+    image: ${MONSTERGUARD_IMAGE:-monsterguard:deploy}
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - monsterguard_guard:/app/data/guard
+      - monsterguard_logs:/app/data/logs
+
+volumes:
+  monsterguard_guard:
+  monsterguard_logs:

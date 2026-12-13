@@ -394,6 +394,41 @@ async def test_raid_reason_runs_audit_and_benign_does_not(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_raid_audit_runs_when_monotonic_clock_is_young(tmp_path, monkeypatch) -> None:
+    """A fresh runner or container can have time.monotonic() under the cooldown."""
+    monkeypatch.setattr(
+        "monster_ai.modules.discord.guard.audit.time.monotonic",
+        lambda: 12.0,
+    )
+
+    async def collect(guild, **kwargs):
+        return GuildSnapshot(guild_id=int(guild.id))
+
+    service = GuildAuditService(
+        enabled=True,
+        scanner=UrlScanner(),
+        log_path=tmp_path / "audit.jsonl",
+        cooldown_seconds=600,
+        collector=collect,
+    )
+    guild = SimpleNamespace(id=77)
+    report = await service.maybe_run(
+        guild,
+        trigger="pipeline",
+        reasons=["behavior:possible_raid"],
+    )
+    assert report is not None
+    assert report.trigger == "behavior:possible_raid"
+    assert report.report_only is True
+    again = await service.maybe_run(
+        guild,
+        trigger="pipeline",
+        reasons=["behavior:possible_raid"],
+    )
+    assert again is None
+
+
+@pytest.mark.asyncio
 async def test_auto_remediate_flag_still_does_not_mutate(tmp_path, caplog) -> None:
     async def collect(guild, **kwargs):
         return GuildSnapshot(guild_id=guild.id, webhooks=[WebhookSnapshot(id=1, name="hook", channel_id=2)])

@@ -492,14 +492,17 @@ class GuildAuditService:
         self._notify = notify
         self._collector = collector or collect_discord_guild
         self._sem = asyncio.Semaphore(max(1, max_concurrent))
-        self._last: dict[int, float] = {}
+        # None means this guild has never been audited. Do not use 0: on a
+        # machine or container whose monotonic clock is still below the
+        # cooldown, 0 looks like a recent audit and skips the first one.
+        self._last: dict[int, float | None] = {}
 
     def _cooling_down(self, guild_id: int, *, force: bool) -> bool:
         if force:
             return False
         now = time.monotonic()
-        last = self._last.get(guild_id, 0.0)
-        if now - last < self.cooldown_seconds:
+        last = self._last.get(guild_id)
+        if last is not None and now - last < self.cooldown_seconds:
             return True
         self._last[guild_id] = now
         return False

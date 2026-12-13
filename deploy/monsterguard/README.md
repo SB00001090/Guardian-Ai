@@ -62,10 +62,25 @@ The test target is not the default image. `docker build -f deploy/monsterguard/D
 
 Push runs only for a manual `workflow_dispatch` when `push_image` is true and the repository variable `MONSTERGUARD_PUSH_ENABLED` is `true`. That job uses `GITHUB_TOKEN` for GHCR and does not print it.
 
-Deploy runs only for a manual `workflow_dispatch` when `deploy` is true. If the secret `MONSTERGUARD_DEPLOY_URL` is unset, the job skips. If the secret is set, the job still does not contact a host. No Windows deploy is performed.
+Deploy runs only for a manual `workflow_dispatch` when `deploy` is true. It is skipped unless every required secret below is set. It does not run on pull requests and it refuses a Windows-style target.
 
-Secret and variable names (no values):
+When the secrets are present, the job builds the runtime image, loads it on the Linux host over SSH, and starts `deploy/monsterguard/docker-compose.deploy.yml`. The token is written only to a mode-600 env file on that host. Feed cache and audit logs use the named volumes in that compose file. The workflow does not print the token, the SSH key, or container logs.
+
+Required GitHub Actions secrets (set the names; do not commit the values):
+
+- `MONSTERGUARD_DEPLOY_HOST` — `user@host` of a Linux VM that already has Docker
+- `MONSTERGUARD_DEPLOY_SSH_KEY` — private key for that user
+- `MONSTER_DISCORD_TOKEN` — bot token, injected at start on the host
+
+Optional secrets:
+
+- `MONSTERGUARD_DEPLOY_SSH_PORT` (default 22)
+- `MONSTERGUARD_DEPLOY_PATH` (default `/opt/monsterguard`)
+- `MONSTERGUARD_WEBHOOK_URL`
+- `MONSTERGUARD_ALERT_CHANNEL_ID`
+- `MONSTERGUARD_THREAT_FEEDS`
+
+Push still uses:
 
 - `GITHUB_TOKEN` (built-in, push job only)
 - `MONSTERGUARD_PUSH_ENABLED` (repository variable, must be `true` to push)
-- `MONSTERGUARD_DEPLOY_URL` (secret, absence skips deploy)
