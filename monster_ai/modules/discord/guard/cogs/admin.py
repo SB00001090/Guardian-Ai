@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 
 import discord
 
 from monster_ai.modules.discord.guard.cogs.guard_group import guard_group
+from monster_ai.modules.discord.guard.redact import redact_secrets
 from monster_ai.modules.discord.guard.ui.embeds import status_embed
+
+logger = logging.getLogger(__name__)
 
 
 @guard_group.command(name="status", description="查看 MonsterGuard 保護狀態（v2.0）")
@@ -98,6 +102,39 @@ async def guard_config(interaction: discord.Interaction) -> None:
         f"Mod 頻道: <#{cfg.mod_channel_id}>" if cfg.mod_channel_id else "Mod 頻道: 未設定",
     ]
     await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+
+@guard_group.command(name="audit", description="對本伺服器執行防禦性風險稽核（需管理伺服器）")
+async def guard_audit(interaction: discord.Interaction) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("請在伺服器頻道內使用此指令。", ephemeral=True)
+        return
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message("需要「管理伺服器」權限。", ephemeral=True)
+        return
+    audits = getattr(interaction.client, "audits", None)
+    if audits is None:
+        await interaction.response.send_message("風險稽核尚未啟用。", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        report = await audits.maybe_run(
+            interaction.guild,
+            trigger="manual",
+            reasons=["manual"],
+            force=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("manual audit failed: %s", redact_secrets(str(exc)))
+        await interaction.followup.send("稽核失敗，Bot 仍在運行。", ephemeral=True)
+        return
+    if report is None:
+        await interaction.followup.send("稽核未執行。", ephemeral=True)
+        return
+    text = redact_secrets(report.notification_text())
+    if len(text) > 1800:
+        text = text[:1800] + "…"
+    await interaction.followup.send(text, ephemeral=True)
 
 
 async def setup(bot: discord.Client) -> None:

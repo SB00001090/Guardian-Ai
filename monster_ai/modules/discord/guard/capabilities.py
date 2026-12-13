@@ -79,5 +79,9 @@ def features_embed_description() -> str:
         f"**可攔截的詐騙類型：**\n{categories}\n\n"
         f"**行為風險訊號：**\n{behavior}\n\n"
         f"**攔截後動作：**\n{actions}\n\n"
+        "🛡️ **風險稽核（僅回報）：** raid、大量洗版、權限突變、Webhook 變更、"
+        "未預期的 Bot 加入，或本 Bot 設定被改動時，會檢查**這個伺服器**的危險權限、"
+        "Webhook、高權限 Bot 與釣魚連結。管理員可執行 `/guard audit`。"
+        "不會自動刪除 Webhook、踢出 Bot 或修改身分組。\n\n"
         "⚠️ **目前不掃描**：私信 (DM)、語音頻道、Bot 自身訊息。"
     )

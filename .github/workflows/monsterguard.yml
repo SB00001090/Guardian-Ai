@@ -1,0 +1,230 @@
+name: MonsterGuard
+
+# The Node deploy workflow (.github/workflows/deploy.yml) builds the web app
+# and can push that image. MonsterGuard is the Python bot under
+# monster_ai/modules/discord and deploy/monsterguard/Dockerfile, so it has its
+# own jobs here. Push and deploy stay opt-in and do nothing on pull requests.
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "monster_ai/modules/discord/**"
+      - "monster_ai/config.py"
+      - "tests/test_discord_*.py"
+      - "tests/test_guard_*.py"
+      - "tests/test_monsterguard_*.py"
+      - "deploy/monsterguard/**"
+      - "docker-compose.guard.yml"
+      - "requirements.txt"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - "config.example.yaml"
+      - "config.docker.yaml"
+      - ".github/workflows/monsterguard.yml"
+      - ".dockerignore"
+  pull_request:
+    branches: [main]
+    paths:
+      - "monster_ai/modules/discord/**"
+      - "monster_ai/config.py"
+      - "tests/test_discord_*.py"
+      - "tests/test_guard_*.py"
+      - "tests/test_monsterguard_*.py"
+      - "deploy/monsterguard/**"
+      - "docker-compose.guard.yml"
+      - "requirements.txt"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - "config.example.yaml"
+      - "config.docker.yaml"
+      - ".github/workflows/monsterguard.yml"
+      - ".dockerignore"
+  workflow_dispatch:
+    inputs:
+      push_image:
+        description: "Opt in to push the MonsterGuard image to GHCR"
+        type: boolean
+        default: false
+      deploy:
+        description: "Opt in to Docker Compose deploy (skipped unless Linux host, SSH key, and bot token secrets are set)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on runner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt
+
+      - name: Run MonsterGuard tests
+        run: |
+          pytest -q --tb=short \
+            tests/test_monsterguard_intel_audit.py \
+            tests/test_guard_scorer.py \
+            tests/test_discord_self_heal.py \
+            tests/test_discord_reconnect.py \
+            tests/test_discord_heartbeat.py \
+            tests/test_discord_intro.py
+
+  docker:
+    name: Test and build image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build isolated test image
+        run: docker build --target test -f deploy/monsterguard/Dockerfile -t monsterguard:test .
+
+      - name: Run tests without network
+        run: docker run --rm --network none monsterguard:test
+
+      - name: Build runtime image without pushing
+        run: docker build -f deploy/monsterguard/Dockerfile -t monsterguard:ci .
+
+  push:
+    name: Push image (opt-in)
+    needs: docker
+    if: github.event_name == 'workflow_dispatch' && inputs.push_image && vars.MONSTERGUARD_PUSH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Push to GHCR or skip when the token is missing
+        env:
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGISTRY_PASSWORD}" ]; then
+            echo "GITHUB_TOKEN is empty. Skipping image push."
+            exit 0
+          fi
+          echo "Opt-in push enabled. Credentials are not printed."
+          printf '%s' "$REGISTRY_PASSWORD" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')/monsterguard:${GITHUB_SHA}"
+          docker build -f deploy/monsterguard/Dockerfile -t "$image" .
+          docker push "$image"
+          docker logout ghcr.io
+
+  deploy:
+    name: Deploy (opt-in)
+    needs: docker
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker Compose deploy to a Linux host, or skip
+        env:
+          MONSTERGUARD_DEPLOY_HOST: ${{ secrets.MONSTERGUARD_DEPLOY_HOST }}
+          MONSTERGUARD_DEPLOY_SSH_KEY: ${{ secrets.MONSTERGUARD_DEPLOY_SSH_KEY }}
+          MONSTERGUARD_DEPLOY_SSH_PORT: ${{ secrets.MONSTERGUARD_DEPLOY_SSH_PORT }}
+          MONSTERGUARD_DEPLOY_PATH: ${{ secrets.MONSTERGUARD_DEPLOY_PATH }}
+          MONSTER_DISCORD_TOKEN: ${{ secrets.MONSTER_DISCORD_TOKEN }}
+          MONSTERGUARD_WEBHOOK_URL: ${{ secrets.MONSTERGUARD_WEBHOOK_URL }}
+          MONSTERGUARD_ALERT_CHANNEL_ID: ${{ secrets.MONSTERGUARD_ALERT_CHANNEL_ID }}
+          MONSTERGUARD_THREAT_FEEDS: ${{ secrets.MONSTERGUARD_THREAT_FEEDS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${MONSTERGUARD_DEPLOY_HOST:-}" ] || missing+=("MONSTERGUARD_DEPLOY_HOST")
+          [ -n "${MONSTERGUARD_DEPLOY_SSH_KEY:-}" ] || missing+=("MONSTERGUARD_DEPLOY_SSH_KEY")
+          [ -n "${MONSTER_DISCORD_TOKEN:-}" ] || missing+=("MONSTER_DISCORD_TOKEN")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Skipping deploy. Set these GitHub Actions secrets (names only):"
+            printf '  - %s\n' "${missing[@]}"
+            echo "MONSTERGUARD_DEPLOY_HOST is user@host for a Linux VM with Docker."
+            echo "This job does not deploy to a Windows PC."
+            echo "Optional secrets: MONSTERGUARD_DEPLOY_SSH_PORT, MONSTERGUARD_DEPLOY_PATH, MONSTERGUARD_WEBHOOK_URL, MONSTERGUARD_ALERT_CHANNEL_ID, MONSTERGUARD_THREAT_FEEDS."
+            exit 0
+          fi
+
+          host="$MONSTERGUARD_DEPLOY_HOST"
+          port="${MONSTERGUARD_DEPLOY_SSH_PORT:-22}"
+          dest="${MONSTERGUARD_DEPLOY_PATH:-/opt/monsterguard}"
+          case "$host" in
+            *\\*|[A-Za-z]:*)
+              echo "Refusing a Windows-style deploy target."
+              exit 1
+              ;;
+          esac
+          case "$host" in
+            *[!A-Za-z0-9@._:-\[\]]*)
+              echo "MONSTERGUARD_DEPLOY_HOST contains unsupported characters."
+              exit 1
+              ;;
+          esac
+          case "$port" in
+            ''|*[!0-9]*)
+              echo "MONSTERGUARD_DEPLOY_SSH_PORT must be numeric."
+              exit 1
+              ;;
+          esac
+          case "$dest" in
+            /*) ;;
+            *)
+              echo "MONSTERGUARD_DEPLOY_PATH must be an absolute Linux path."
+              exit 1
+              ;;
+          esac
+          case "$dest" in
+            *[!A-Za-z0-9/_.-]*)
+              echo "MONSTERGUARD_DEPLOY_PATH contains unsupported characters."
+              exit 1
+              ;;
+          esac
+
+          echo "Building the runtime image for an opt-in Linux deploy."
+          docker build -f deploy/monsterguard/Dockerfile -t monsterguard:deploy .
+
+          key_dir="${RUNNER_TEMP}/monsterguard-ssh"
+          install -d -m 700 "$key_dir"
+          key_file="${key_dir}/id"
+          printf '%s\n' "$MONSTERGUARD_DEPLOY_SSH_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          env_file="${key_dir}/runtime.env"
+          umask 077
+          {
+            printf 'MONSTER_DISCORD_TOKEN=%s\n' "$MONSTER_DISCORD_TOKEN"
+            printf 'GUARD_MODE=standalone\n'
+            printf 'MONSTERGUARD_WEBHOOK_URL=%s\n' "${MONSTERGUARD_WEBHOOK_URL:-}"
+            printf 'MONSTERGUARD_ALERT_CHANNEL_ID=%s\n' "${MONSTERGUARD_ALERT_CHANNEL_ID:-0}"
+            printf 'MONSTERGUARD_THREAT_FEEDS=%s\n' "${MONSTERGUARD_THREAT_FEEDS:-}"
+          } > "$env_file"
+          chmod 600 "$env_file"
+
+          ssh_base=(ssh -i "$key_file" -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+          echo "Loading the image on the configured Linux host and starting Compose."
+          docker save monsterguard:deploy | "${ssh_base[@]}" "$host" "docker load"
+          "${ssh_base[@]}" "$host" "install -d -m 700 $(printf '%q' "$dest")"
+          scp -i "$key_file" -P "$port" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            deploy/monsterguard/docker-compose.deploy.yml \
+            "$host:$(printf '%q' "$dest")/docker-compose.deploy.yml"
+          scp -i "$key_file" -P "$port" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            "$env_file" \
+            "$host:$(printf '%q' "$dest")/.env"
+          "${ssh_base[@]}" "$host" "chmod 600 $(printf '%q' "$dest")/.env"
+          "${ssh_base[@]}" "$host" "cd $(printf '%q' "$dest") && docker compose -f docker-compose.deploy.yml up -d --force-recreate"
+          sleep 5
+          running="$("${ssh_base[@]}" "$host" "cd $(printf '%q' "$dest") && docker compose -f docker-compose.deploy.yml ps --status running -q")"
+          if [ -z "$running" ]; then
+            echo "Deploy finished but the MonsterGuard container is not running."
+            echo "Container logs were not printed, so a token is not copied into this log."
+            exit 1
+          fi
+          echo "MonsterGuard container is running on the configured Linux host."
+          rm -f "$key_file" "$env_file"

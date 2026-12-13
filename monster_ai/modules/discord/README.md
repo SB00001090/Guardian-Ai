@@ -40,6 +40,7 @@ MonsterGuard v2.0 is the Discord bridge for the Monster AI ecosystem. It provide
 | `/防盜` | Chinese alias for CallGuard |
 | `/guard restart` | Restart bot (Manage Server) |
 | `/guard logs` | Recent structured logs |
+| `/guard audit` | Report-only guild risk audit (Manage Server) |
 
 ### Deployment modes
 
@@ -61,6 +62,14 @@ MonsterGuard v2.0 is the Discord bridge for the Monster AI ecosystem. It provide
 - Local-first: data stays on your machine
 - User consent required before Monster AI HTTP link (`monster_ai_consent_required`)
 - Never commit `discord.token.local` or webhook URLs
+
+### Threat intel and guild audit
+
+Public HTTPS phishing feeds (no API key) are downloaded on a timer, cached under `data/guard/threat_intel/`, and matched locally while scanning links. A timeout, network error, or HTML/JSON error page keeps the last good cache. Message text, tokens, and guild data are not uploaded.
+
+After a raid, mass spam, a dangerous permission change, a webhook change, an unexpected bot join, a suspected probe of this bot's token/config, or a change to the guard's own files, MonsterGuard runs a **report-only** audit of that same guild: broad dangerous role permissions, webhooks the bot can list, other bots with high permissions, and recent links that hit the cache or the existing phishing heuristics. The result is appended to `data/guard/audit.jsonl` and sent to the mod or alert channel. `/guard audit` runs the same check on demand (Manage Server). `audit_auto_remediate` defaults to `false` and does not delete webhooks, kick bots, or edit roles.
+
+Run this inside Docker or a VM. Do not install the bot on a workstation just to try the upgrade. Tokens stay in `discord.token.local` or `MONSTER_DISCORD_TOKEN`. See [deploy/monsterguard/README.md](../../../deploy/monsterguard/README.md).
 
 ---
 
@@ -186,6 +195,7 @@ python scripts\launch_monsterguard.py
 | `/guard status` | Bot、重連、心跳、24h 攔截統計 |
 | `/guard restart` | 重啟 Bot（待機模式恢復） |
 | `/guard logs` | 結構化日誌（最近 20 條） |
+| `/guard audit` | 本伺服器防禦性風險稽核（僅回報，需管理伺服器） |
 | `/guard config` | 查看目前伺服器設定 |
 | `/guard education` | 發送防詐教育訊息 |
 | `/chat` | 與本地 Monster AI 對話（Chat Bridge） |
@@ -205,6 +215,10 @@ modules:
       monster_ai_consent_required: true
       welcome_intro_enabled: true
       welcome_intro_style: cyberpunk
+      threat_intel_enabled: true
+      threat_intel_refresh_seconds: 21600
+      audit_enabled: true
+      audit_auto_remediate: false
 ```
 
 ### 新成員歡迎設定
@@ -234,6 +248,8 @@ monster_ai/modules/discord/
 │   ├── ui/embeds.py       # Neon cyberpunk embeds
 │   ├── capabilities.py
 │   ├── pipeline.py
+│   ├── threat_intel.py    # public feed cache
+│   ├── audit.py           # report-only guild audit
 │   └── cogs/
 └── standalone/__main__.py
 
@@ -243,7 +259,14 @@ deploy/monsterguard/       # Docker / PM2 / systemd
 ## 測試
 
 ```bat
-pytest tests/test_discord_self_heal.py tests/test_discord_reconnect.py tests/test_discord_heartbeat.py tests/test_discord_callguard_bridge.py tests/test_discord_intro.py -q
+pytest tests/test_monsterguard_intel_audit.py tests/test_guard_scorer.py tests/test_discord_self_heal.py tests/test_discord_reconnect.py tests/test_discord_heartbeat.py tests/test_discord_intro.py -q
+```
+
+Container run (no live Discord, no network inside the test container):
+
+```bash
+docker build --target test -f deploy/monsterguard/Dockerfile -t monsterguard:test .
+docker run --rm --network none monsterguard:test
 ```
 
 ## 授權

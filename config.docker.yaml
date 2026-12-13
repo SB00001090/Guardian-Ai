@@ -57,6 +57,24 @@ modules:
     enabled: true
   training:
     enabled: false
+  discord:
+    enabled: false
+    token_env: "MONSTER_DISCORD_TOKEN"
+    guard:
+      enabled: true
+      mode: standalone
+      data_dir: "./data/guard"
+      threat_intel_enabled: true
+      threat_intel_refresh_seconds: 21600
+      threat_intel_timeout_seconds: 20
+      threat_intel_max_domains: 50000
+      threat_intel_feeds:
+        - "https://openphish.com/feed.txt"
+        - "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt"
+      audit_enabled: true
+      audit_cooldown_seconds: 600
+      audit_max_concurrent: 2
+      audit_auto_remediate: false
 
 protection:
   rate_limit_per_minute: 120

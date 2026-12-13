@@ -1,15 +1,25 @@
 # MonsterGuard standalone — lightweight anti-scam bot (optional Ollama for chat/AI)
+# Token and webhook URL come from the environment at runtime. They are not baked
+# into the image. Feed cache and audit logs live in named volumes.
 services:
   monsterguard:
-    build: .
+    build:
+      context: .
+      dockerfile: deploy/monsterguard/Dockerfile
     restart: unless-stopped
     environment:
-      MONSTER_DISCORD_TOKEN: ${MONSTER_DISCORD_TOKEN}
+      MONSTER_DISCORD_TOKEN: ${MONSTER_DISCORD_TOKEN:-}
       GUARD_MODE: standalone
       GUARD_AI_BACKEND: ${GUARD_AI_BACKEND:-ollama}
       MONSTER_OLLAMA_URL: http://ollama:11434
       MONSTER_LLM_MODEL: llama3.2:latest
+      MONSTERGUARD_WEBHOOK_URL: ${MONSTERGUARD_WEBHOOK_URL:-}
+      MONSTERGUARD_ALERT_CHANNEL_ID: ${MONSTERGUARD_ALERT_CHANNEL_ID:-0}
+      MONSTERGUARD_THREAT_FEEDS: ${MONSTERGUARD_THREAT_FEEDS:-}
     command: python -m monster_ai.modules.discord.standalone
+    volumes:
+      - monsterguard_guard:/app/data/guard
+      - monsterguard_logs:/app/data/logs
     depends_on:
       - ollama
 
@@ -20,4 +30,6 @@ services:
       - ollama_guard_data:/root/.ollama
 
 volumes:
+  monsterguard_guard:
+  monsterguard_logs:
   ollama_guard_data:

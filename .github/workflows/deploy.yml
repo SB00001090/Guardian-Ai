@@ -1,5 +1,8 @@
 name: Deploy MonsterAi
 
+# MonsterGuard (Python bot image, threat-intel cache, guild audit) is
+# .github/workflows/monsterguard.yml. This file stays on the Node web app.
+
 on:
   push:
     branches: [main, develop]

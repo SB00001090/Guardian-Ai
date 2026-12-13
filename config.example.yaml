@@ -217,6 +217,23 @@ modules:
       self_heal_enabled: true
       self_heal_interval_seconds: 60
       self_heal_max_backoff_seconds: 300
+      # Public HTTPS feeds only. Cached under data_dir/threat_intel. No message upload.
+      threat_intel_enabled: true
+      threat_intel_refresh_seconds: 21600
+      threat_intel_timeout_seconds: 20
+      threat_intel_max_domains: 50000
+      threat_intel_feeds:
+        - "https://openphish.com/feed.txt"
+        - "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt"
+      audit_enabled: true
+      audit_cooldown_seconds: 600
+      audit_max_concurrent: 2
+      audit_history_channels: 5
+      audit_history_messages: 50
+      audit_broad_role_members: 10
+      audit_request_delay_seconds: 0.35
+      audit_integrity_seconds: 300
+      audit_auto_remediate: false
   training:
     enabled: false
 
