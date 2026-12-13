@@ -1,8 +1,11 @@
 package ai.guardian.app.security
 
-import ai.guardian.app.network.HomeMonsterClient
 import android.content.Context
 
+/**
+ * Local API-token cache. Guardian sync uses [ai.guardian.app.guardian.GuardianCredentials]
+ * and an E2E passphrase. This app does not request Call Guard tokens.
+ */
 object CredentialBridge {
     private const val PREFS = "guardian_ai"
     private const val KEY_TOKEN = "api_token"
@@ -15,17 +18,14 @@ object CredentialBridge {
         if (token != null && System.currentTimeMillis() / 1000 < expires - 30) {
             return token
         }
-        return refresh(context)
+        return null
     }
 
-    fun refresh(context: Context): String? {
-        val client = HomeMonsterClient(context)
-        val token = client.fetchToken() ?: return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString(KEY_TOKEN, token)
-            .putLong(KEY_EXPIRES, System.currentTimeMillis() / 1000 + 240)
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_TOKEN)
+            .remove(KEY_EXPIRES)
             .apply()
-        return token
     }
 }

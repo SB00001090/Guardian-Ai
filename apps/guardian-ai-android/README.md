@@ -11,15 +11,19 @@ apps/guardian-ai-android/
 ├── app/src/main/java/ai/guardian/app/
 │   ├── GuardianAiApp.kt             # Application 入口
 │   ├── network/
-│   │   ├── ConnectionManager.kt     # Tunnel 連線、重試、離線快取
+│   │   ├── ConnectionManager.kt     # USB / Tunnel 探測、離線快取摘要
+│   │   ├── ConnectionStatus.kt      # 重試退避、快取文案（不含 URL）
 │   │   ├── TunnelConnection.kt      # URL 驗證（僅 HTTPS trycloudflare）
-│   │   ├── HomeMonsterClient.kt     # OkHttp API 客戶端
-│   │   ├── MonsterApiService.kt     # Retrofit 介面
+│   │   ├── HomeMonsterClient.kt     # 健康檢查
+│   │   ├── MonsterApiService.kt     # /health 與 /api/guardian
 │   │   └── RetryInterceptor.kt      # 指數退避重試
+│   ├── notify/GuardianNotifier.kt   # 連線中斷與同步結果通知
 │   ├── guardian/                    # E2E 雲端同步（與 Web /guardian-sync 互通）
 │   ├── sync/
 │   │   ├── SyncScheduler.kt         # WorkManager 排程
-│   │   └── ConnectionHealthWorker.kt # 30min 健康探測
+│   │   ├── SyncProgress.kt          # 每個 bundle 的上傳進度
+│   │   ├── ConnectionHealthWorker.kt # 30min 健康探測
+│   │   └── GuardianSyncWorker.kt    # 12h preferences 同步
 │   ├── security/                    # 憑證與 Training Vault 金鑰
 │   ├── billing/                     # 7 日試用 + 一次性付費
 │   └── ui/screens/
@@ -46,6 +50,7 @@ run-tunnel.bat
 1. 安裝 APK
 2. 貼上 `https://xxx.trycloudflare.com`
 3. 測試連線 → 開啟 Guardian 雲端同步
+4. 斷線後 App 會自動重試，並在有快取時顯示上次健康檢查摘要
 
 詳見 [docs/TUNNEL_SETUP.md](docs/TUNNEL_SETUP.md)
 

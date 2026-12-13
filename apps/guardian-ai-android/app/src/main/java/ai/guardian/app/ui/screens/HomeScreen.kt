@@ -29,6 +29,9 @@ fun HomeScreen(
     connectionState: ConnectionState,
     connectionMode: ConnectionMode,
     trialLabel: String,
+    lastOkLabel: String,
+    cacheHint: String?,
+    reconnectLabel: String?,
     onTunnelChange: (String) -> Unit,
     onSave: () -> Unit,
     onTest: () -> Unit,
@@ -63,6 +66,13 @@ fun HomeScreen(
         Text(trialLabel, color = NeonGreen, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
         Text(stateLabel, color = stateColor, style = MaterialTheme.typography.labelMedium)
+        Text(lastOkLabel, style = MaterialTheme.typography.labelSmall, color = NeonCyan)
+        if (!reconnectLabel.isNullOrBlank()) {
+            Text(reconnectLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB020))
+        }
+        if (!cacheHint.isNullOrBlank() && connectionState != ConnectionState.CONNECTED) {
+            Text(cacheHint, style = MaterialTheme.typography.labelSmall)
+        }
         Spacer(Modifier.height(8.dp))
         Text(statusText, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(16.dp))

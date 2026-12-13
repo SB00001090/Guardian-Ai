@@ -1,58 +1,55 @@
-# Monster Call Guard — Privacy Policy / 隱私政策
+# Guardian Ai — Privacy Policy / 隱私政策
 
-**Developed by Suckbob | Monster AI Call Guard**  
-**Last updated:** 2026-06-30
+**Developed by Suckbob | Guardian Ai**  
+**Last updated:** 2026-12-05
+
+This policy matches the Android client in `apps/guardian-ai-android`. The app does not screen calls, read location, or monitor the SIM.
 
 ---
 
 ## English
 
 ### Who we are
-Monster Call Guard is published by Suckbob as part of the Monster AI ecosystem.
+Guardian Ai for Android is published by Suckbob. It connects to a Monster AI instance you run at home.
 
-### Data we process
-- **Call metadata** (hashed numbers, risk/trust scores) for local screening
-- **Optional location** when anti-theft mode is enabled by you
-- **SIM status** for theft detection
-- **Cloudflare Tunnel URL** (stored locally on device)
+### Data on the device
+- Cloudflare Tunnel URL, saved in app preferences
+- Last `/health` response, saved under app files and shown only as a short summary
+- OAuth provider, account id, and optional E2E passphrase, stored with Android Keystore (`EncryptedSharedPreferences`)
+- Trial and one-time purchase flags
+- A local crash log (`last_crash.txt`) if the app closes unexpectedly
 
-### Where data lives
-- **Local-first:** encrypted on your device (EncryptedSharedPreferences, Room DB)
-- **Optional sync:** only to **your** Monster AI PC via **Cloudflare Tunnel HTTPS** — never to a central cloud
-- **No public comment board:** reports upload hash + category only
+The passphrase and sync identity are not written into notifications or the health-cache summary.
 
-### Who can see your data
-- **You** — full access on device and Monster AI dashboard
-- **Your Monster AI instance** — full access on your hardware
-- **Developer (Suckbob)** — only anonymized or **consent-based** data for model tuning — **never sold**
+### Where data goes
+- **USB:** `adb reverse` to `127.0.0.1:7860` on the phone. No LAN IP is entered.
+- **Remote:** HTTPS to your Cloudflare Tunnel hostname only.
+- **Sync:** bundles are encrypted for your home Monster AI instance (preferences, OC cards, chat sessions, training vault). The app does not upload them to a separate Guardian cloud account.
+- **Google Play Billing:** purchase verification for the lifetime unlock.
 
-### Third-party services
-- **Google Play Billing** — purchase verification only
-- **Cloudflare** — TLS tunnel transport (no call content stored by Cloudflare)
-- **Sentry** (optional) — crash metadata if you enable Monster AI telemetry
+### What this app does not do
+- No call screening, call log, or threat database
+- No location, Wi-Fi tracking, or SIM monitoring
+- No Tailscale and no QR pairing
 
-### Background location
-Used **only** when you enable anti-theft mode, disclosed in-app before activation.
+### Notifications
+If you allow notifications, the app can tell you that the home connection dropped or that a background sync finished. The text does not include the tunnel URL or the passphrase.
 
 ---
 
 ## 繁體中文
 
-### 資料處理
-本 App 採**本地優先**架構。來電分析預設僅存於手機加密空間。匿名回報只上傳**號碼雜湊 + 分類**，**不設公開留言板**。
+### 資料留在哪裡
+Tunnel URL、試用狀態與上次健康檢查存在本機。OAuth 身分與 E2E passphrase 放在 Android Keystore。健康檢查只以短摘要顯示，通知不會帶 Tunnel URL 或 passphrase。
 
-### 連線方式
-僅透過您自架的 **Cloudflare Tunnel 公開 HTTPS URL** 連接家中 Monster AI。**不使用 Tailscale，不需輸入 IP。**
+### 連線
+只使用 USB `adb reverse`（手機上的 `127.0.0.1`）或您自己的 Cloudflare Tunnel HTTPS。不使用 Tailscale，不手動輸入區網 IP。
 
-### 誰能查看
-- **您本人**與您自架的 **Monster AI** 可查看完整資料
-- **開發者 Suckbob** 僅在您明確同意後處理匿名化資料以改善模型，**不販售給第三方**
+### 同步
+同步 bundle（preferences、oc_cards、chat_sessions、training_vault）送到您家中的 Monster AI，由 passphrase 做端到端加密。本 App 沒有另一套公開雲端帳號。
 
-### 一次付費
-透過 Google Play 一次性購買驗證，無訂閱、無自動續費。
+### 本 App 不做的事
+無來電過濾、無位置、無 SIM 監控、無威脅庫。
 
----
-
-## Disclaimer / 免責聲明
-
-Monster Call Guard 為輔助工具，**不能取代警方或 ADCC 18222 官方渠道**。攔截結果僅供參考；請自行判斷並遵守香港法律。開發者不對誤攔或漏攔承擔法律責任。
+### 付費
+Google Play 一次性購買，7 日試用在 App 內計算，不是訂閱。

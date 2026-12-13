@@ -3,6 +3,9 @@ package ai.guardian.app.ui.screens
 import ai.guardian.app.guardian.GuardianCredentials
 import ai.guardian.app.guardian.GuardianSyncClient
 import ai.guardian.app.network.ConnectionManager
+import ai.guardian.app.sync.SyncProgress
+import ai.guardian.app.sync.SyncStep
+import ai.guardian.app.sync.SyncStepState
 import ai.guardian.app.ui.theme.NeonCyan
 import ai.guardian.app.ui.theme.NeonGreen
 import androidx.compose.foundation.layout.Column
@@ -49,6 +52,8 @@ fun GuardianSyncScreen(
     var rememberPass by remember { mutableStateOf(creds.getPassphrase() != null) }
     var status by remember { mutableStateOf("輸入 Google/GitHub 帳戶 sub 與 E2E passphrase（≥8 字元）") }
     var manifest by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var steps by remember { mutableStateOf<List<SyncStep>>(emptyList()) }
     var selectedBundles by remember {
         mutableStateOf(setOf("preferences", "oc_cards"))
     }
@@ -136,12 +141,35 @@ fun GuardianSyncScreen(
         }
 
         Spacer(Modifier.height(12.dp))
+        if (steps.isNotEmpty()) {
+            steps.forEach { step ->
+                val color = when (step.state) {
+                    SyncStepState.OK -> NeonGreen
+                    SyncStepState.FAILED -> Color(0xFFFF6B6B)
+                    SyncStepState.RUNNING -> NeonCyan
+                    SyncStepState.PENDING -> Color.Gray
+                }
+                val mark = when (step.state) {
+                    SyncStepState.OK -> "完成"
+                    SyncStepState.FAILED -> "失敗"
+                    SyncStepState.RUNNING -> "進行中"
+                    SyncStepState.PENDING -> "等待"
+                }
+                Text(
+                    "$mark · ${step.bundle}" + if (step.detail.isBlank()) "" else " · ${step.detail}",
+                    color = color,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Button(
             onClick = {
                 creds.saveIdentity(provider, providerSub)
                 creds.savePassphrase(passphrase, rememberPass)
                 refreshManifest()
             },
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("儲存身份並刷新 Manifest") }
 
@@ -152,11 +180,22 @@ fun GuardianSyncScreen(
                         status = "Passphrase 至少 8 字"
                         return@launch
                     }
+                    if (selectedBundles.isEmpty()) {
+                        status = "請至少選擇一個 bundle"
+                        return@launch
+                    }
                     creds.saveIdentity(provider, providerSub)
                     creds.savePassphrase(passphrase, rememberPass)
-                    status = "開始上傳中…"
-                    var ok = 0
-                    for (bundleType in selectedBundles) {
+                    busy = true
+                    val bundles = selectedBundles.toList()
+                    try {
+                    var current = SyncProgress.initial(bundles)
+                    steps = current
+                    status = SyncProgress.summary(current)
+                    for (bundleType in bundles) {
+                        current = SyncProgress.update(current, bundleType, SyncStepState.RUNNING)
+                        steps = current
+                        status = SyncProgress.summary(current)
                         val payload = withContext(Dispatchers.IO) {
                             when (bundleType) {
                                 "preferences" -> GuardianSyncClient.buildPreferencesPayload(
@@ -182,39 +221,57 @@ fun GuardianSyncScreen(
                                 deviceId = creds.deviceId(context),
                             )
                         }
-                        if (result?.optBoolean("ok") == true) ok++
+                        val ok = result?.optBoolean("ok") == true
+                        current = SyncProgress.update(
+                            current,
+                            bundleType,
+                            if (ok) SyncStepState.OK else SyncStepState.FAILED,
+                            if (ok) "" else SyncProgress.failureDetail(result),
+                        )
+                        steps = current
+                        status = SyncProgress.summary(current)
                     }
-                    status = "已上傳 $ok / ${selectedBundles.size} bundle"
                     refreshManifest()
+                    } finally {
+                        busy = false
+                    }
                 }
             },
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("開始上傳") }
+        ) { Text(if (busy) "上傳中…" else "開始上傳") }
 
         Button(
             onClick = {
                 scope.launch {
+                    if (busy) return@launch
                     if (passphrase.length < 8) {
                         status = "Passphrase 至少 8 字"
                         return@launch
                     }
-                    status = "下載 preferences…"
-                    val result = withContext(Dispatchers.IO) {
-                        client.downloadBundle(provider, providerSub, passphrase, "preferences")
-                    }
-                    if (result?.optBoolean("ok") != true) {
-                        status = "下載失敗：${result?.optString("reason", "unknown")}"
-                        return@launch
-                    }
-                    val payload = result.opt("payload")
-                    if (payload is JSONObject) {
-                        GuardianSyncClient.applyPreferences(context, payload)
-                        status = "已套用 preferences（含 Tunnel URL）"
-                    } else {
-                        status = "payload 格式錯誤"
+                    busy = true
+                    try {
+                        status = "下載 preferences…"
+                        val result = withContext(Dispatchers.IO) {
+                            client.downloadBundle(provider, providerSub, passphrase, "preferences")
+                        }
+                        if (result?.optBoolean("ok") != true) {
+                            status = "下載失敗：${SyncProgress.failureDetail(result)}"
+                            return@launch
+                        }
+                        val payload = result.opt("payload")
+                        if (payload is JSONObject) {
+                            GuardianSyncClient.applyPreferences(context, payload)
+                            status = "已套用 preferences（含 Tunnel URL）"
+                        } else {
+                            status = "payload 格式錯誤"
+                        }
+                    } finally {
+                        busy = false
                     }
                 }
             },
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("下載並套用 Preferences") }
 

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { InsertUser, users, conversations, messages, generatedImages, feedback, modelImprovements, promptOptimizationLog, sdModels, sdGenerations, sdPresets, roles, userRoles, ttsSettings, characters, characterTemplates, characterAnalytics, characterRatings, bugReports, tutorials, tutorialProgress, forumCategories, forumPosts, forumReplies, userMemories, knowledgeBase, temporaryAccounts, InsertFeedback, InsertModelImprovement, InsertPromptOptimizationLog, InsertSDGeneration, InsertSDPreset, InsertRole, InsertUserRole, InsertTTSSetting, Character, InsertCharacter, InsertBugReport, InsertTutorial, InsertForumPost, InsertForumReply, InsertUserMemory, InsertKnowledgeEntry } from "../drizzle/schema";
 import { ENV } from './_core/env';
+import { mysqlSslOption } from "./dbSsl";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _pool: any = null;
@@ -101,6 +102,7 @@ export async function getDb() {
       if (!_pool) {
         // Parse connection string and create pool with explicit options
         const url = new URL(process.env.DATABASE_URL);
+        const ssl = mysqlSslOption(url.hostname);
         _pool = mysql.createPool({
           host: url.hostname,
           port: parseInt(url.port || '3306', 10),
@@ -113,7 +115,7 @@ export async function getDb() {
           queueLimit: 0,
           enableKeepAlive: true,
           keepAliveInitialDelay: 0,
-          ssl: {} as any,
+          ...(ssl ? { ssl } : {}),
         });
       }
       _db = drizzle({ client: _pool });
