@@ -12,9 +12,12 @@ services:
       MONSTER_AI_CONNECT_CONSENT: ${MONSTER_AI_CONNECT_CONSENT:-1}
       MONSTERGUARD_WEBHOOK_URL: ${MONSTERGUARD_WEBHOOK_URL:-}
       MONSTERGUARD_ALERT_CHANNEL_ID: ${MONSTERGUARD_ALERT_CHANNEL_ID:-0}
+      # Optional public HTTPS feeds. Empty keeps the image defaults. No secrets.
+      MONSTERGUARD_THREAT_FEEDS: ${MONSTERGUARD_THREAT_FEEDS:-}
+    # Named volumes keep the feed cache and audit log out of the git checkout.
     volumes:
-      - ../../data/guard:/app/data/guard
-      - ../../data/logs:/app/data/logs
+      - monsterguard_guard:/app/data/guard
+      - monsterguard_logs:/app/data/logs
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -28,3 +31,7 @@ services:
       - "7860:7860"
     volumes:
       - ../../data:/app/data
+
+volumes:
+  monsterguard_guard:
+  monsterguard_logs:

@@ -180,6 +180,7 @@ class DiscordService:
         base["self_heal"] = self.heal_status_dict()
         base["resilience"] = self._reconnect.state.to_dict(guard)
         base["monster_ai"] = self._monster_client.status_dict()
+        base["callguard_bridge"] = {"enabled": bool(guard.callguard_bridge_enabled)}
         return base
 
     @staticmethod

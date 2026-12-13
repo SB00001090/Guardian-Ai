@@ -1,0 +1,143 @@
+name: MonsterGuard
+
+# The Node deploy workflow (.github/workflows/deploy.yml) builds the web app
+# and can push that image. MonsterGuard is the Python bot under
+# monster_ai/modules/discord and deploy/monsterguard/Dockerfile, so it has its
+# own jobs here. Push and deploy stay opt-in and do nothing on pull requests.
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "monster_ai/modules/discord/**"
+      - "monster_ai/config.py"
+      - "tests/test_discord_*.py"
+      - "tests/test_guard_*.py"
+      - "tests/test_monsterguard_*.py"
+      - "deploy/monsterguard/**"
+      - "docker-compose.guard.yml"
+      - "requirements.txt"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - "config.example.yaml"
+      - "config.docker.yaml"
+      - ".github/workflows/monsterguard.yml"
+      - ".dockerignore"
+  pull_request:
+    branches: [main]
+    paths:
+      - "monster_ai/modules/discord/**"
+      - "monster_ai/config.py"
+      - "tests/test_discord_*.py"
+      - "tests/test_guard_*.py"
+      - "tests/test_monsterguard_*.py"
+      - "deploy/monsterguard/**"
+      - "docker-compose.guard.yml"
+      - "requirements.txt"
+      - "requirements-dev.txt"
+      - "pytest.ini"
+      - "config.example.yaml"
+      - "config.docker.yaml"
+      - ".github/workflows/monsterguard.yml"
+      - ".dockerignore"
+  workflow_dispatch:
+    inputs:
+      push_image:
+        description: "Opt in to push the MonsterGuard image to GHCR"
+        type: boolean
+        default: false
+      deploy:
+        description: "Opt in to the deploy gate (still skipped without MONSTERGUARD_DEPLOY_URL)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on runner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt
+
+      - name: Run MonsterGuard tests
+        run: |
+          pytest -q --tb=short \
+            tests/test_monsterguard_intel_audit.py \
+            tests/test_guard_scorer.py \
+            tests/test_discord_self_heal.py \
+            tests/test_discord_reconnect.py \
+            tests/test_discord_heartbeat.py \
+            tests/test_discord_intro.py
+
+  docker:
+    name: Test and build image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build isolated test image
+        run: docker build --target test -f deploy/monsterguard/Dockerfile -t monsterguard:test .
+
+      - name: Run tests without network
+        run: docker run --rm --network none monsterguard:test
+
+      - name: Build runtime image without pushing
+        run: docker build -f deploy/monsterguard/Dockerfile -t monsterguard:ci .
+
+  push:
+    name: Push image (opt-in)
+    needs: docker
+    if: github.event_name == 'workflow_dispatch' && inputs.push_image && vars.MONSTERGUARD_PUSH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Push to GHCR or skip when the token is missing
+        env:
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGISTRY_PASSWORD}" ]; then
+            echo "GITHUB_TOKEN is empty. Skipping image push."
+            exit 0
+          fi
+          echo "Opt-in push enabled. Credentials are not printed."
+          printf '%s' "$REGISTRY_PASSWORD" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')/monsterguard:${GITHUB_SHA}"
+          docker build -f deploy/monsterguard/Dockerfile -t "$image" .
+          docker push "$image"
+          docker logout ghcr.io
+
+  deploy:
+    name: Deploy (opt-in)
+    needs: docker
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip unless a deploy secret exists
+        env:
+          DEPLOY_URL: ${{ secrets.MONSTERGUARD_DEPLOY_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_URL}" ]; then
+            echo "MONSTERGUARD_DEPLOY_URL is not configured. Skipping deploy."
+            exit 0
+          fi
+          echo "Deploy secret is present. This workflow does not contact any host."
+          echo "Automatic deploy, including to a Windows PC, stays disabled."

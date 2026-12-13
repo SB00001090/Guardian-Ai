@@ -252,6 +252,26 @@ class GuardSettings(BaseModel):
     trial_days: int = 7
     welcome_intro_enabled: bool = True
     welcome_intro_style: str = "cyberpunk"  # guardian | cyberpunk | privacy
+    threat_intel_enabled: bool = True
+    threat_intel_refresh_seconds: int = 21600
+    threat_intel_timeout_seconds: float = 20.0
+    threat_intel_max_domains: int = 50000
+    threat_intel_feeds: list[str] = Field(
+        default_factory=lambda: [
+            "https://openphish.com/feed.txt",
+            "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+        ]
+    )
+    audit_enabled: bool = True
+    audit_cooldown_seconds: int = 600
+    audit_max_concurrent: int = 2
+    audit_history_channels: int = 5
+    audit_history_messages: int = 50
+    audit_broad_role_members: int = 10
+    audit_request_delay_seconds: float = 0.35
+    audit_integrity_seconds: int = 300
+    # Reserved. This build stays report-only even when the flag is true.
+    audit_auto_remediate: bool = False
 
 
 class DiscordModuleSettings(ModuleToggle):
@@ -553,6 +573,11 @@ def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
         data.setdefault("modules", {}).setdefault("discord", {}).setdefault("guard", {})[
             "monster_ai_url"
         ] = monster_ai_url
+    threat_feeds = os.getenv("MONSTERGUARD_THREAT_FEEDS", "").strip()
+    if threat_feeds:
+        data.setdefault("modules", {}).setdefault("discord", {}).setdefault("guard", {})[
+            "threat_intel_feeds"
+        ] = [item.strip() for item in threat_feeds.split(",") if item.strip()]
     if ml_strength := os.getenv("MONSTERLOCK_STRENGTH"):
         data.setdefault("protection", {}).setdefault("monsterlock", {})["strength"] = ml_strength
     # MONSTERLOCK_ENABLED env override blocked when config_guard is active (see config_guard.py)
