@@ -1,0 +1,199 @@
+"""Rule scorer for call, SMS, and chat scam screening."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from monster_ai.modules.guardian.brain.scam_rules import (
+    CHANNELS,
+    EMERGENCY_NUMBERS,
+    HIGH_RISK_KEYWORDS,
+    MEDIUM_RISK_KEYWORDS,
+    RULES_VERSION,
+)
+
+# Supporting signal only: HK numbers starting with 2, 3, or 58.
+_NUMBER = re.compile(
+    r"(?<!\d)(?:\+?852[\s-]?)?"
+    r"(?:"
+    r"58[\s-]?\d{6}"
+    r"|[23]\d{3}[\s-]?\d{4}"
+    r"|[23][\s-]?\d{7}"
+    r")"
+    r"(?!\d)"
+)
+
+
+def _contains(text: str, keyword: str) -> bool:
+    if keyword in text:
+        return True
+    folded = keyword.casefold()
+    return folded != keyword and folded in text.casefold()
+
+
+def _digits(value: str | None) -> str:
+    return re.sub(r"\D", "", value or "")
+
+
+def is_emergency_number(number: str | None) -> bool:
+    digits = _digits(number)
+    if not digits:
+        return False
+    if digits in EMERGENCY_NUMBERS:
+        return True
+    if digits.startswith("852") and digits[3:] in EMERGENCY_NUMBERS:
+        return True
+    return False
+
+
+def _number_prefixes(text: str) -> list[str]:
+    found: list[str] = []
+    for match in _NUMBER.finditer(text):
+        digits = _digits(match.group(0))
+        if digits.startswith("852"):
+            digits = digits[3:]
+        if len(digits) < 8:
+            continue
+        if digits.startswith("58"):
+            prefix = "58"
+        elif digits[0] in {"2", "3"}:
+            prefix = digits[0]
+        else:
+            continue
+        if prefix not in found:
+            found.append(prefix)
+    return found
+
+
+def _behavior_reasons(text: str) -> list[str]:
+    reasons: list[str] = []
+    upper = text.upper()
+    if "驗證碼" in text or "验证码" in text:
+        if any(token in text for token in ("金額", "金额", "轉帳金額", "转账金额")):
+            reasons.append("behavior:otp_as_amount")
+    download = any(token in text for token in ("下載", "下载", "安裝", "安装"))
+    app = any(token in text for token in ("APP", "APK")) or "App" in text or "app" in text
+    if download and app and "NFC" in upper:
+        reasons.append("behavior:app_and_nfc")
+    secrecy = any(
+        token in text
+        for token in ("不要告訴", "不要告诉", "唔好話", "唔好话", "絕對保密", "绝对保密", "案件機密", "案件机密")
+    )
+    family_or_bank = any(token in text for token in ("家人", "屋企", "銀行", "银行"))
+    if secrecy and family_or_bank:
+        reasons.append("behavior:secrecy")
+    stay = any(token in text for token in ("不要掛", "不要挂", "原線", "原线", "唔好收線", "唔好收线"))
+    other_phone = any(token in text for token in ("另一部", "另一支", "第二部", "另一個電話", "另一个电话"))
+    if stay and other_phone:
+        reasons.append("behavior:stay_on_line")
+    acquaintance = any(
+        token in text
+        for token in ("猜猜我是誰", "猜猜我是谁", "我換咗電話", "我换了电话", "我是你", "朋友", "熟人")
+    )
+    urgent_money = any(
+        token in text
+        for token in (
+            "緊急要用錢",
+            "紧急要用钱",
+            "即刻轉帳",
+            "即刻转账",
+            "馬上轉帳",
+            "马上转账",
+            "緊急轉帳",
+            "紧急转账",
+        )
+    )
+    if acquaintance and urgent_money:
+        reasons.append("behavior:urgent_acquaintance_transfer")
+    return reasons
+
+
+@dataclass
+class ScamAssessment:
+    risk_level: str
+    reasons: list[str] = field(default_factory=list)
+    action: str = "allow"
+    channel: str = "message"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "risk_level": self.risk_level,
+            "reasons": list(self.reasons),
+            "action": self.action,
+            "channel": self.channel,
+            "rules_version": RULES_VERSION,
+        }
+
+
+class ScamFilter:
+    """Score one call, SMS, or message. Number prefixes never decide high alone."""
+
+    def evaluate(
+        self,
+        text: str,
+        *,
+        channel: str,
+        known_contact: bool = False,
+        number: str | None = None,
+    ) -> ScamAssessment:
+        if channel not in CHANNELS:
+            raise ValueError(f"unsupported channel: {channel}")
+        blob = text or ""
+        reasons: list[str] = []
+
+        for keyword in HIGH_RISK_KEYWORDS:
+            if _contains(blob, keyword):
+                reasons.append(f"keyword:{keyword}")
+        high_hit = any(reason.startswith("keyword:") for reason in reasons)
+
+        for keyword in MEDIUM_RISK_KEYWORDS:
+            if _contains(blob, keyword):
+                reasons.append(f"keyword:{keyword}")
+        medium_hit = any(
+            reason.startswith("keyword:") and reason.split(":", 1)[1] in MEDIUM_RISK_KEYWORDS
+            for reason in reasons
+        )
+
+        for reason in _behavior_reasons(blob):
+            if reason not in reasons:
+                reasons.append(reason)
+        if any(reason.startswith("behavior:") for reason in reasons):
+            high_hit = True
+
+        for prefix in _number_prefixes(blob):
+            label = f"number_prefix:{prefix}"
+            if label not in reasons:
+                reasons.append(label)
+        if number:
+            for prefix in _number_prefixes(number):
+                label = f"number_prefix:{prefix}"
+                if label not in reasons:
+                    reasons.append(label)
+
+        if high_hit:
+            level, action = "high", "block"
+        elif medium_hit:
+            level, action = "medium", "warn"
+        else:
+            level, action = "low", "allow"
+
+        # A 2/3/58 number is not a verdict. Drop the supporting tag when nothing
+        # else fired so ordinary local numbers stay a clean low result.
+        if level == "low":
+            reasons = [reason for reason in reasons if not reason.startswith("number_prefix:")]
+
+        emergency = is_emergency_number(number)
+        if known_contact or emergency:
+            tag = "fail_open:emergency" if emergency else "fail_open:known_contact"
+            if known_contact and emergency:
+                extra = ["fail_open:emergency", "fail_open:known_contact"]
+            else:
+                extra = [tag]
+            for item in extra:
+                if item not in reasons:
+                    reasons.append(item)
+            if level == "high" or action == "block":
+                level, action = "medium", "warn"
+
+        return ScamAssessment(risk_level=level, reasons=reasons, action=action, channel=channel)

@@ -1,5 +1,6 @@
 package ai.guardian.app.network
 
+import ai.guardian.app.brain.ScamFilter
 import android.content.Context
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -19,26 +20,14 @@ class HomeMonsterClient(context: Context) {
 
     fun testConnection(): String = connection.testConnectionMessage()
 
+    /**
+     * Screen caller metadata on the device. The transcript is not uploaded.
+     * [token] is unused: the removed Call Guard analyze API is not called.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun analyzeRemote(number: String, displayName: String, token: String?): JSONObject? {
-        val base = getBaseUrl() ?: return null
-        val body = JSONObject()
-            .put("number", number)
-            .put("display_name", displayName)
-            .put("deep", true)
-            .toString()
-            .toRequestBody("application/json".toMediaType())
-        val req = Request.Builder()
-            .url("$base/api/callguard/analyze")
-            .post(body)
-            .apply { if (token != null) header("Authorization", "Bearer $token") }
-            .build()
-        return try {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else JSONObject(resp.body?.string() ?: return null)
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val text = listOf(displayName, number).filter { it.isNotBlank() }.joinToString(" ")
+        return ScamFilter.evaluate(text, channel = "call", number = number).toJson()
     }
 
     fun submitReport(payload: JSONObject, token: String?): Boolean {

@@ -11,6 +11,7 @@ from monster_ai.modules.discord.guard.guild_config import GuildConfig
 from monster_ai.modules.discord.guard.scorer import RuleScorer
 from monster_ai.modules.discord.guard.threat import MessageContext, ThreatResult
 from monster_ai.modules.discord.guard.url_scanner import UrlScanner
+from monster_ai.modules.guardian.brain.scam_filter import ScamFilter
 
 
 class DetectionPipeline:
@@ -30,6 +31,7 @@ class DetectionPipeline:
         self.urls = UrlScanner(blacklist)
         self.behavior = BehaviorTracker()
         self.ai = AIAnalyzer(settings, repair)
+        self.hk_scam = ScamFilter()
         self._rules_version = "v2026.06"
 
     @property
@@ -72,6 +74,27 @@ class DetectionPipeline:
 
     async def analyze(self, ctx: MessageContext) -> ThreatResult:
         result = ThreatResult()
+        hk = self.hk_scam.evaluate(ctx.content or "", channel="message")
+        if hk.action == "block":
+            result.merge(
+                ThreatResult(
+                    score=max(ctx.block_threshold, 90),
+                    reasons=[f"hk:{reason}" for reason in hk.reasons],
+                    scam_type="phishing",
+                    recommended_action="delete",
+                )
+            )
+            result.recommended_action = "delete"
+            return result
+        if hk.risk_level == "medium":
+            result.merge(
+                ThreatResult(
+                    score=ctx.warn_threshold,
+                    reasons=[f"hk:{reason}" for reason in hk.reasons],
+                    scam_type="phishing",
+                    recommended_action="warn",
+                )
+            )
 
         result.merge(self.rules.score(ctx))
         result.merge(await self.urls.scan(ctx.urls))

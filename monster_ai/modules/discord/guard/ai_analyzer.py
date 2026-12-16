@@ -10,6 +10,7 @@ import httpx
 from monster_ai.config import GuardSettings, Settings
 from monster_ai.core.self_repair import SelfRepairEngine
 from monster_ai.modules.discord.guard.threat import MessageContext, ThreatResult
+from monster_ai.modules.guardian.brain.personal_mask import mask_personal_data
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ class AIAnalyzer:
         self.repair = repair
 
     def _build_prompt(self, ctx: MessageContext, partial: ThreatResult) -> str:
-        preview = ctx.content[:500]
+        preview = mask_personal_data(ctx.content[:500])
         return (
             f"訊息摘要: {preview}\n"
             f"URLs: {', '.join(ctx.urls[:5]) or 'none'}\n"

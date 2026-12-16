@@ -3,6 +3,7 @@ import * as db from "../db";
 import { memoryStore } from "../_core/memoryStore";
 import {
   createPythonSession,
+  screenGuardianBrain,
   sendPythonMessage,
 } from "../_core/pythonBridge";
 import { protectedProcedure, router } from "../_core/trpc";
@@ -204,7 +205,18 @@ export const chatRouter = router({
           });
         }
 
-        await db.addMessage(input.conversationId, "user", input.message);
+        const screen = await screenGuardianBrain(input.message, "message");
+        await db.addMessage(input.conversationId, "user", screen.stored_text);
+        if (screen.action === "block") {
+          await db.addMessage(input.conversationId, "assistant", screen.warning);
+          return {
+            message: screen.warning,
+            role: "assistant" as const,
+            messageId: Date.now(),
+            blocked: true,
+            characterName: character?.name,
+          };
+        }
 
         let pythonSessionId = conv.pythonSessionId ?? undefined;
         if (!pythonSessionId) {
@@ -236,7 +248,22 @@ export const chatRouter = router({
         memoryStore.incrementCharacterUsage(characterId);
       }
 
-      memoryStore.addMessage(input.conversationId, "user", input.message);
+      const screen = await screenGuardianBrain(input.message, "message");
+      memoryStore.addMessage(input.conversationId, "user", screen.stored_text);
+      if (screen.action === "block") {
+        const assistantMessage = memoryStore.addMessage(
+          input.conversationId,
+          "assistant",
+          screen.warning,
+        );
+        return {
+          message: screen.warning,
+          role: "assistant" as const,
+          messageId: assistantMessage.id,
+          blocked: true,
+          characterName: character?.name,
+        };
+      }
 
       let pythonSessionId = memoryStore.getPythonSession(input.conversationId);
 

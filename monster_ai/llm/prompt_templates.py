@@ -1,5 +1,7 @@
 """Prompt templates for image/video generation and roleplay."""
 
+from monster_ai.modules.guardian.brain.prompts import SCAM_GUARD_SYSTEM as GUARDIAN_BRAIN_SCAM_SYSTEM
+
 SD_PROMPT_SYSTEM = """You write Stable Diffusion prompts in English only.
 Output ONE line: comma-separated tags, no quotes, no explanation.
 Include subject, style, lighting, quality tags like masterpiece, best quality."""
@@ -32,3 +34,8 @@ MEMORY_SUMMARY_SYSTEM = """Summarize the roleplay conversation briefly in 2-4 se
 Keep character names and key plot points. English or same language as chat."""
 
 MEMORY_SUMMARY_USER = "Conversation to summarize:\n{history}"
+
+# Guardian Brain scam policy, kept with the other prompt templates.
+PROMPT_CATALOG = {
+    "guardian_brain_scam": GUARDIAN_BRAIN_SCAM_SYSTEM,
+}
