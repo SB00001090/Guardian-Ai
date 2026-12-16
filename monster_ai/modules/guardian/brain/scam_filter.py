@@ -12,6 +12,7 @@ from monster_ai.modules.guardian.brain.scam_rules import (
     MEDIUM_RISK_KEYWORDS,
     RULES_VERSION,
 )
+from monster_ai.modules.guardian.brain.vulnerability_logger import VulnerabilityLogger
 
 # Supporting signal only: HK numbers starting with 2, 3, or 58.
 _NUMBER = re.compile(
@@ -129,6 +130,9 @@ class ScamAssessment:
 class ScamFilter:
     """Score one call, SMS, or message. Number prefixes never decide high alone."""
 
+    def __init__(self, vulnerability_logger: VulnerabilityLogger | None = None) -> None:
+        self.vulnerability_logger = vulnerability_logger
+
     def evaluate(
         self,
         text: str,
@@ -196,4 +200,20 @@ class ScamFilter:
             if level == "high" or action == "block":
                 level, action = "medium", "warn"
 
-        return ScamAssessment(risk_level=level, reasons=reasons, action=action, channel=channel)
+        assessment = ScamAssessment(risk_level=level, reasons=reasons, action=action, channel=channel)
+        self._record_finding(blob, assessment)
+        return assessment
+
+    def _record_finding(self, text: str, assessment: ScamAssessment) -> None:
+        """High and medium findings go to the local vulnerability log. Low does not."""
+        logger = self.vulnerability_logger
+        if logger is None or assessment.risk_level not in {"high", "medium"}:
+            return
+        logger.log(
+            "scam",
+            assessment.risk_level,
+            channel=assessment.channel,
+            content="" if assessment.risk_level == "high" else text,
+            reasons="; ".join(assessment.reasons),
+            action=assessment.action,
+        )

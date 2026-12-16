@@ -45,6 +45,10 @@ terminals/
 # Discord secrets (local only)
 discord.token.local
 
+# Local vulnerability findings (directory is kept; entries are not)
+logs/*
+!logs/.gitkeep
+
 # Local config (use config.example.yaml as template)
 config.yaml
 

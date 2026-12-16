@@ -10,6 +10,7 @@ from pathlib import Path
 from monster_ai.modules.guardian.brain.personal_mask import mask_personal_data
 from monster_ai.modules.guardian.brain.prompts import HIGH_WARNING, medium_system_note, medium_warning
 from monster_ai.modules.guardian.brain.scam_filter import ScamFilter
+from monster_ai.modules.guardian.brain.vulnerability_logger import VulnerabilityLogger
 
 _BLOCKED_PLACEHOLDER = "[已攔截高風險詐騙內容]"
 
@@ -42,9 +43,22 @@ class ScreenResult:
 
 
 class BrainGate:
-    def __init__(self, log_path: Path | str | None = None, scam_filter: ScamFilter | None = None) -> None:
+    def __init__(
+        self,
+        log_path: Path | str | None = None,
+        scam_filter: ScamFilter | None = None,
+        vulnerability_logger: VulnerabilityLogger | None = None,
+    ) -> None:
         self.log_path = Path(log_path) if log_path else Path("data/guardian/brain/screen.jsonl")
-        self.scam_filter = scam_filter or ScamFilter()
+        self.vulnerability_logger = (
+            vulnerability_logger if vulnerability_logger is not None else VulnerabilityLogger()
+        )
+        if scam_filter is None:
+            self.scam_filter = ScamFilter(vulnerability_logger=self.vulnerability_logger)
+        else:
+            self.scam_filter = scam_filter
+            if self.scam_filter.vulnerability_logger is None:
+                self.scam_filter.vulnerability_logger = self.vulnerability_logger
 
     def screen(
         self,

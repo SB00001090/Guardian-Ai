@@ -17,6 +17,7 @@ from monster_ai.modules.discord.guard.pipeline import DetectionPipeline
 from monster_ai.modules.guardian.brain.gate import BrainGate
 from monster_ai.modules.guardian.brain.personal_mask import mask_personal_data
 from monster_ai.modules.guardian.brain.scam_filter import ScamFilter
+from monster_ai.modules.guardian.brain.vulnerability_logger import VulnerabilityLogger
 from monster_ai.modules.learning.engine import LearningEngine
 from monster_ai.modules.roleplay.service import RoleplayService
 
@@ -146,6 +147,60 @@ def test_audit_log_omits_payload_and_personal_data(tmp_path):
     assert medium_row["risk_level"] == "medium"
     assert medium_row["text"]
     assert "A123456" not in medium_row["text"]
+
+
+def test_vulnerability_log_records_findings_and_masks_personal_data(tmp_path):
+    logger = VulnerabilityLogger(tmp_path / "logs")
+    assert logger.get_recent() == "暫無記錄"
+    gate = BrainGate(tmp_path / "screen.jsonl", vulnerability_logger=logger)
+
+    gate.screen("今晚一齊食飯", channel="message")
+    assert logger.get_recent() == "暫無記錄"
+    assert not logger.log_path.exists()
+
+    pii = "身份證 A123456(7)，電話 91234567，電郵 a@b.com，卡 4111111111111111"
+    gate.screen(f"HKTVmall 客服要退款，{pii}", channel="sms")
+    gate.screen(f"請做轉帳驗證，{pii}", channel="call")
+
+    text = logger.log_path.read_text(encoding="utf-8")
+    assert "event_type: scam" in text
+    assert "risk_level: medium" in text
+    assert "risk_level: high" in text
+    assert "channel: sms" in text
+    assert "channel: phone" in text
+    assert "-" * 60 in text
+    assert "A123456" not in text
+    assert "91234567" not in text
+    assert "a@b.com" not in text
+    assert "4111111111111111" not in text
+    assert "[HKID]" in text
+    assert "[phone]" in text
+    assert "[email]" in text
+    assert "[card]" in text
+    assert "body_stored: False" in text
+    assert "keyword:轉帳驗證" in text
+    recent = logger.get_recent(lines=50)
+    assert "risk_level: high" in recent
+    assert recent != "暫無記錄"
+
+
+def test_high_vulnerability_entry_keeps_reasons_not_the_body(tmp_path):
+    logger = VulnerabilityLogger(tmp_path)
+    logger.log(
+        "scam",
+        "high",
+        channel="whatsapp",
+        content="秘密 A123456(7) 91234567 a@b.com 4111111111111111",
+        reasons="keyword:轉帳驗證",
+    )
+    text = logger.log_path.read_text(encoding="utf-8")
+    assert "channel: whatsapp" in text
+    assert "keyword:轉帳驗證" in text
+    assert "秘密" not in text
+    assert "A123456" not in text
+    assert "91234567" not in text
+    assert "a@b.com" not in text
+    assert "4111111111111111" not in text
 
 
 def test_system_prompt_matches_fail_open_policy():

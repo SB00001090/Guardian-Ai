@@ -12,6 +12,7 @@ from monster_ai.modules.discord.guard.scorer import RuleScorer
 from monster_ai.modules.discord.guard.threat import MessageContext, ThreatResult
 from monster_ai.modules.discord.guard.url_scanner import UrlScanner
 from monster_ai.modules.guardian.brain.scam_filter import ScamFilter
+from monster_ai.modules.guardian.brain.vulnerability_logger import VulnerabilityLogger
 
 
 class DetectionPipeline:
@@ -31,7 +32,7 @@ class DetectionPipeline:
         self.urls = UrlScanner(blacklist)
         self.behavior = BehaviorTracker()
         self.ai = AIAnalyzer(settings, repair)
-        self.hk_scam = ScamFilter()
+        self.hk_scam = ScamFilter(vulnerability_logger=VulnerabilityLogger())
         self._rules_version = "v2026.06"
 
     @property
