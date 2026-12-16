@@ -1,8 +1,22 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 
 type AuthenticatedUser = NonNullable<TrpcContext["user"]>;
+
+const databaseUrl = process.env.DATABASE_URL;
+
+beforeEach(() => {
+  // These cases exercise the in-memory router. CI sets DATABASE_URL to a
+  // MySQL service whose certificate is self-signed, and server/db.ts enables
+  // TLS verification, so the SQL path cannot complete a handshake.
+  delete process.env.DATABASE_URL;
+});
+
+afterEach(() => {
+  if (databaseUrl === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = databaseUrl;
+});
 
 function createAuthContext(userId: number = 1): { ctx: TrpcContext } {
   const user: AuthenticatedUser = {
