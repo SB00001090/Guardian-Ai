@@ -143,6 +143,8 @@ class BrainScreenRequest(BaseModel):
     channel: str = "message"
     known_contact: bool = False
     number: str | None = None
+    sender: str | None = None
+    network_type: str | None = None
 
 
 def _guardian(request: Request):
@@ -553,6 +555,8 @@ async def brain_screen(body: BrainScreenRequest, request: Request) -> dict:
             channel=body.channel,
             known_contact=body.known_contact,
             number=body.number,
+            sender=body.sender,
+            network_type=body.network_type,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

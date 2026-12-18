@@ -67,6 +67,8 @@ class BrainGate:
         channel: str,
         known_contact: bool = False,
         number: str | None = None,
+        sender: str | None = None,
+        network_type: str | None = None,
         write_log: bool = True,
     ) -> ScreenResult:
         assessment = self.scam_filter.evaluate(
@@ -74,6 +76,8 @@ class BrainGate:
             channel=channel,
             known_contact=known_contact,
             number=number,
+            sender=sender,
+            network_type=network_type,
         )
         blocked = assessment.action == "block"
         if blocked:
