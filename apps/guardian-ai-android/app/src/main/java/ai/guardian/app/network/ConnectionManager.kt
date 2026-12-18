@@ -178,6 +178,15 @@ class ConnectionManager private constructor(context: Context) {
         return if (f.exists()) f.readText() else null
     }
 
+    fun cacheThreatDb(body: String) {
+        File(cacheDir, "threat_db.json").writeText(body)
+    }
+
+    fun readCachedThreatDb(): String? {
+        val f = File(cacheDir, "threat_db.json")
+        return if (f.exists()) f.readText() else null
+    }
+
     private fun markOffline(msg: String) {
         activeBaseUrl = null
         val hadCache = readCachedHealth() != null
