@@ -101,6 +101,7 @@ export async function getDb() {
       if (!_pool) {
         // Parse connection string and create pool with explicit options
         const url = new URL(process.env.DATABASE_URL);
+        const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
         _pool = mysql.createPool({
           host: url.hostname,
           port: parseInt(url.port || '3306', 10),
@@ -113,7 +114,9 @@ export async function getDb() {
           queueLimit: 0,
           enableKeepAlive: true,
           keepAliveInitialDelay: 0,
-          ssl: {} as any,
+          // The GitHub Actions MySQL service presents a self-signed CA.
+          // Loopback does not need TLS. Remote hosts keep the previous SSL option.
+          ...(local ? {} : { ssl: {} as any }),
         });
       }
       _db = drizzle({ client: _pool });

@@ -102,6 +102,12 @@ class GuardianService:
             "no_qr_code": True,
             "connection_mode": "cloudflare_tunnel",
             "toddler_learning": self.toddler.status(),
+            "brain": {
+                "module": "guardian_brain",
+                "scam_filter": True,
+                "channels": ["call", "sms", "message"],
+                "personal_data_mask": "local_minimal",
+            },
             "training_encryption": self.settings.training_encryption_enabled,
             "training_vault": self.training_vault.status() if self.training_vault else None,
             "network_learning": (
@@ -388,7 +394,14 @@ class GuardianService:
         salt = secrets.token_bytes(SALT_SIZE)
         key = derive_user_key(vault_key, salt)
         use_ephemeral = self.settings.ephemeral_chat_default if ephemeral is None else ephemeral
-        result = self.vault.store_message(session_id, message, key=key, ephemeral=use_ephemeral)
+        from monster_ai.modules.guardian.brain.personal_mask import mask_text_fields
+
+        result = self.vault.store_message(
+            session_id,
+            mask_text_fields(message),
+            key=key,
+            ephemeral=use_ephemeral,
+        )
         return {**result, "encrypted": not use_ephemeral}
 
     def manuscript_list(self, oc_id: str) -> dict[str, Any]:
@@ -409,10 +422,15 @@ class GuardianService:
         vault_key: str,
         mood: str | None = None,
     ) -> dict[str, Any]:
+        from monster_ai.modules.guardian.brain.personal_mask import mask_text_fields
+
+        masked_messages = [
+            mask_text_fields(item) if isinstance(item, dict) else item for item in messages
+        ]
         return self.diaries.append_messages(
             character_id,
             session_id=session_id,
-            messages=messages,
+            messages=masked_messages,
             vault_passphrase=vault_key,
             mood=mood,
         )

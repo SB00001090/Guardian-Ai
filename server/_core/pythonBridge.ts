@@ -105,6 +105,31 @@ export async function createPythonSession(title: string, characterId?: string) {
   });
 }
 
+export type BrainScreenResult = {
+  risk_level: "high" | "medium" | "low";
+  reasons: string[];
+  action: "block" | "warn" | "allow";
+  channel: string;
+  warning: string;
+  blocked: boolean;
+  stored_text: string;
+};
+
+export async function screenGuardianBrain(
+  text: string,
+  channel: "call" | "sms" | "message" = "message",
+  knownContact = false,
+) {
+  return pythonFetch<BrainScreenResult>("/api/guardian/brain/screen", {
+    method: "POST",
+    body: JSON.stringify({
+      text,
+      channel,
+      known_contact: knownContact,
+    }),
+  });
+}
+
 export async function sendPythonMessage(
   sessionId: string,
   message: string,

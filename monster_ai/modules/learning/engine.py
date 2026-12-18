@@ -16,6 +16,8 @@ from monster_ai.modules.learning.text_refiner import TextRefiner
 from monster_ai.modules.learning.image_knowledge import ImageKnowledgeLearner
 from monster_ai.modules.learning.roleplay_web import RoleplayWebLearner
 from monster_ai.modules.learning.self_trainer import CurriculumRunner
+from monster_ai.modules.guardian.brain.gate import BrainGate
+from monster_ai.modules.guardian.brain.personal_mask import mask_personal_data
 from monster_ai.modules.learning.web_knowledge import WebKnowledgeLearner
 
 EVOLUTION_DIRECTIVE = (
@@ -41,6 +43,7 @@ class LearningEngine:
         self.curriculum = CurriculumRunner(self.store, settings, self.web, repair)
         self.image: ImageKnowledgeLearner | None = None
         self.evolution_log = self.store.root / "evolution.jsonl"
+        self.brain = BrainGate(self.store.root / "brain_screen.jsonl")
         self._ops_incidents = 0
 
     async def health(self) -> dict[str, Any]:
@@ -117,14 +120,34 @@ class LearningEngine:
         character_name: str = "",
         scenario: str = "",
         memory_summary: str = "",
+        scam_checked: bool = False,
+        scam_risk: str | None = None,
     ) -> dict[str, Any]:
+        if not scam_checked:
+            screen = self.brain.screen(user_message, channel="message")
+            if screen.blocked:
+                return {
+                    "content": screen.warning,
+                    "backend": "guardian-brain",
+                    "blocked": True,
+                    "scam": screen.public_dict(),
+                    "quality": {"passed": True, "attempts": 0, "reports": []},
+                    "web_knowledge_used": False,
+                }
+            if screen.system_note:
+                extra_system = "\n\n".join(part for part in (extra_system, screen.system_note) if part)
+            scam_risk = screen.risk_level
+        if scam_risk not in (None, "low"):
+            web_search = False
+
+        outbound = mask_personal_data(user_message)
         web_ctx = ""
         if mode == "roleplay" and self.settings.roleplay_web_enabled:
             force_web = web_search is True
             auto = web_search is not False and self.settings.roleplay_web_auto_search
             if force_web or auto:
                 web_ctx = await self.roleplay_web.context_for_roleplay(
-                    user_message,
+                    outbound,
                     character_id=character_id,
                     character_name=character_name,
                     scenario=scenario,
@@ -136,7 +159,7 @@ class LearningEngine:
             auto = web_search is not False and self.settings.web_auto_search
             if force_web or auto:
                 web_ctx = await self.web.context_for_message(
-                    user_message,
+                    outbound,
                     force=force_web,
                 )
         merged_extra = "\n\n".join(x for x in (extra_system, web_ctx) if x)
@@ -205,7 +228,11 @@ class LearningEngine:
             reports = [report.to_dict()]
 
         if self.settings.knowledge_extraction and character_id:
-            await self.knowledge.extract_from_turn(character_id, user_message, content)
+            await self.knowledge.extract_from_turn(
+                character_id,
+                mask_personal_data(user_message),
+                mask_personal_data(content),
+            )
 
         self._log_evolution(
             event="generate",

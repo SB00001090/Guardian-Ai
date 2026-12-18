@@ -138,6 +138,13 @@ class TrainingTextAssetRequest(BaseModel):
     metadata: dict[str, Any] | None = None
 
 
+class BrainScreenRequest(BaseModel):
+    text: str = ""
+    channel: str = "message"
+    known_contact: bool = False
+    number: str | None = None
+
+
 def _guardian(request: Request):
     svc = getattr(request.app.state, "guardian", None)
     if svc is None or not svc.settings.enabled:
@@ -529,3 +536,24 @@ async def account_discord_webhook(
 async def account_status(request: Request, account_id: str) -> dict:
     svc = _guardian(request)
     return svc.account_status(account_id)
+
+
+@router.post("/brain/screen")
+async def brain_screen(body: BrainScreenRequest, request: Request) -> dict:
+    """Screen a call, SMS, or chat message. Stays on this machine; nothing is uploaded."""
+    from pathlib import Path
+
+    from monster_ai.modules.guardian.brain.gate import BrainGate, brain_log_path
+
+    svc = _guardian(request)
+    gate = BrainGate(brain_log_path(Path(svc.settings.data_dir)))
+    try:
+        result = gate.screen(
+            body.text,
+            channel=body.channel,
+            known_contact=body.known_contact,
+            number=body.number,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return result.public_dict()

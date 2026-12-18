@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from monster_ai.config import Settings
 from monster_ai.core.generation_history import GenerationHistory
 from monster_ai.core.self_repair import SelfRepairEngine
+from monster_ai.modules.guardian.brain.gate import BrainGate, brain_log_path
 from monster_ai.modules.image.comfyui import ImageService
 from monster_ai.modules.roleplay.character_card import (
     CharacterCard,
@@ -42,6 +43,7 @@ class RoleplayService:
         self.history = history
         self.learning = learning
         self.memory = MemoryManager(settings, repair)
+        self.brain = BrainGate(brain_log_path(settings.guardian.data_dir))
         self.characters_dir = Path(settings.modules.roleplay.characters_dir)
         self.avatars_dir = self.characters_dir / "avatars"
         self.avatars_dir.mkdir(parents=True, exist_ok=True)
@@ -131,6 +133,7 @@ class RoleplayService:
         if not session:
             raise ValueError(f"Session not found: {session_id}")
 
+        screen = self.brain.screen(message, channel="message")
         active_id = character_id or session.active_character_id
         character = self.get_character(active_id) if active_id else None
         if character:
@@ -140,9 +143,29 @@ class RoleplayService:
 
         session.messages.append({
             "role": "user",
-            "content": message,
+            "content": screen.stored_text,
         })
         session.message_count += 1
+
+        if screen.blocked:
+            session.messages.append({
+                "role": "assistant",
+                "character_id": character.id if character else None,
+                "character_name": character.name if character else "Assistant",
+                "content": screen.warning,
+            })
+            session.message_count += 1
+            self.store.save(session)
+            return {
+                "role": "assistant",
+                "content": screen.warning,
+                "backend": "guardian-brain",
+                "session_id": session.id,
+                "character_name": character.name if character else "Assistant",
+                "blocked": True,
+                "scam": screen.public_dict(),
+                "stored_text": screen.stored_text,
+            }
 
         base = character.build_system_prompt() if character else "You are a helpful roleplay assistant."
         if self.settings.persona.enabled and self.settings.persona.default_mode == "grok":
@@ -168,11 +191,14 @@ class RoleplayService:
                 user_id=effective_user,
                 character_id=character.id if character else None,
                 session_id=session_id,
-                web_search=web_search,
+                web_search=False if screen.risk_level != "low" else web_search,
                 mode="roleplay",
                 character_name=character.name if character else "",
                 scenario=character.scenario if character else "",
                 memory_summary=session.memory_summary,
+                extra_system=screen.system_note,
+                scam_checked=True,
+                scam_risk=screen.risk_level,
             )
             reply = gen["content"]
             quality_meta = gen.get("quality")
@@ -185,7 +211,12 @@ class RoleplayService:
                     user_id=effective_user,
                     character_id=character.id if character else None,
                 )
+            if screen.system_note:
+                enriched = f"{enriched}\n\n{screen.system_note}"
             reply = await self.repair.generate(message, system=enriched)
+
+        if screen.warning and screen.warning not in reply:
+            reply = f"{screen.warning}\n\n{reply}"
 
         session.messages.append({
             "role": "assistant",
@@ -213,6 +244,9 @@ class RoleplayService:
             out["quality"] = quality_meta
         if web_lore_used:
             out["web_lore_used"] = True
+        out["blocked"] = False
+        out["scam"] = screen.public_dict()
+        out["stored_text"] = screen.stored_text
         return out
 
     async def learn_lore(
