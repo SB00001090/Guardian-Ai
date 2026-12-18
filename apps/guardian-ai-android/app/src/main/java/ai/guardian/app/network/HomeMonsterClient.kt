@@ -1,5 +1,6 @@
 package ai.guardian.app.network
 
+import ai.guardian.app.brain.ReceiveNetwork
 import ai.guardian.app.brain.ScamFilter
 import android.content.Context
 import okhttp3.MediaType.Companion.toMediaType
@@ -9,6 +10,7 @@ import org.json.JSONObject
 
 /** Retrofit/OkHttp client ??Cloudflare Tunnel HTTPS only. Developed by Suckbob | Monster AI */
 class HomeMonsterClient(context: Context) {
+    private val appContext = context.applicationContext
     private val connection = ConnectionManager.get(context)
     private val client get() = connection.httpClient
 
@@ -27,7 +29,36 @@ class HomeMonsterClient(context: Context) {
     @Suppress("UNUSED_PARAMETER")
     fun analyzeRemote(number: String, displayName: String, token: String?): JSONObject? {
         val text = listOf(displayName, number).filter { it.isNotBlank() }.joinToString(" ")
-        return ScamFilter.evaluate(text, channel = "call", number = number).toJson()
+        return ScamFilter.evaluate(
+            text,
+            channel = "call",
+            number = number,
+            sender = displayName.takeIf { it.isNotBlank() },
+            networkType = ReceiveNetwork.current(appContext),
+        ).toJson()
+    }
+
+    /**
+     * Screen SMS or chat text on the device. The body is not uploaded.
+     * [networkType] may be a caller-supplied receive network, or the local
+     * 2G/GSM/EDGE label when the phone can already report it.
+     */
+    fun screenMessage(
+        text: String,
+        channel: String = "sms",
+        sender: String? = null,
+        number: String? = null,
+        knownContact: Boolean = false,
+        networkType: String? = null,
+    ): JSONObject {
+        return ScamFilter.evaluate(
+            text,
+            channel = channel,
+            knownContact = knownContact,
+            number = number,
+            sender = sender,
+            networkType = networkType ?: ReceiveNetwork.current(appContext),
+        ).toJson()
     }
 
     fun submitReport(payload: JSONObject, token: String?): Boolean {
