@@ -365,6 +365,7 @@ def create_app(settings: Settings) -> FastAPI:
         prompt_refiner,
         history=history,
         image_learner=image_learner,
+        guardian_gate=guardian_svc if settings.guardian.enabled else None,
     )
     roleplay = RoleplayService(
         settings, repair, image_service=image, history=history, learning=learning
