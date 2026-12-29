@@ -23,7 +23,12 @@ from monster_ai.modules.image.model_presets import (
     resolve_style_preset,
 )
 from monster_ai.modules.image.lora_manager import list_loras, resolve_lora
-from monster_ai.modules.image.quality import ImageQualityScorer
+from monster_ai.modules.image.guardian_quality import (
+    GuardianQualityGate,
+    apply_guardian_quality_gate,
+    guardian_quality_payload,
+)
+from monster_ai.modules.image.quality import ImageQualityScorer, QualityReport
 from monster_ai.modules.image.quality_store import QualityStore
 from monster_ai.modules.generation.router import GenerationRouter
 from monster_ai.modules.image.workflow_builder import build_txt2img_workflow, pick_workflow_template
@@ -157,6 +162,7 @@ class ImageService:
         prompt_refiner: PromptRefiner | None = None,
         history: GenerationHistory | None = None,
         image_learner: Any | None = None,
+        guardian_gate: GuardianQualityGate | None = None,
     ) -> None:
         self.settings = settings
         self.repair = repair
@@ -171,11 +177,19 @@ class ImageService:
         self.prompt_refiner = prompt_refiner or PromptRefiner(repair)
         self.image_learner = image_learner
         self.history = history
+        self.guardian_gate = guardian_gate
         self.url = settings.modules.image.comfyui_url.rstrip("/")
         self.client = ComfyUIClient(self.url)
         self.output_dir = Path(settings.modules.image.output_dir)
         self.active_checkpoint: str | None = None
         self.last_warning: str | None = None
+
+    def score_output(
+        self, path: Path, prompt: str
+    ) -> tuple[QualityReport, dict[str, Any] | None]:
+        """Score one output and apply the Guardian quality gate when attached."""
+        report = self.quality_scorer.evaluate(path, prompt)
+        return apply_guardian_quality_gate(report, self.guardian_gate)
 
     async def list_checkpoints(self) -> list[str]:
         return await self.client.list_checkpoints()
@@ -185,13 +199,19 @@ class ImageService:
 
     async def health(self) -> dict[str, Any]:
         if not self.settings.modules.image.enabled:
-            return {"enabled": False, "healthy": False, "message": "Module disabled"}
+            return {
+                "enabled": False,
+                "healthy": False,
+                "message": "Module disabled",
+                "guardian_quality_gate": self.guardian_gate is not None,
+            }
         if not await self.client.ping():
             return {
                 "enabled": True,
                 "healthy": False,
                 "message": "Start ComfyUI on port 8188",
                 "url": self.url,
+                "guardian_quality_gate": self.guardian_gate is not None,
             }
         ckpts = await self.client.list_checkpoints()
         if not ckpts:
@@ -200,6 +220,7 @@ class ImageService:
                 "healthy": False,
                 "message": "ComfyUI OK but no checkpoint in models/checkpoints/",
                 "checkpoints": [],
+                "guardian_quality_gate": self.guardian_gate is not None,
             }
         active, warning = await self.client.resolve_checkpoint_name(
             self.settings.modules.image.checkpoint
@@ -216,6 +237,7 @@ class ImageService:
             "workflow": pick_workflow_template(active),
             "warning": warning,
             "checkpoints": ckpts,
+            "guardian_quality_gate": self.guardian_gate is not None,
         }
 
     async def _render_once(
@@ -345,6 +367,7 @@ class ImageService:
 
         last_path: Path | None = None
         last_report = None
+        last_gate: dict[str, Any] | None = None
         quality_attempts = 0
         escalated = False
         gen_attempt_state = {"n": 0}
@@ -393,8 +416,9 @@ class ImageService:
             if not use_quality:
                 break
 
-            report = self.quality_scorer.evaluate(path, positive)
+            report, gate = self.score_output(path, positive)
             last_report = report
+            last_gate = gate
             self.gen_repair.state.last_quality_score = report.score
 
             if report.passed:
@@ -492,7 +516,7 @@ class ImageService:
                         )
                         quality_attempts += 1
                         if use_quality:
-                            last_report = self.quality_scorer.evaluate(last_path, positive)
+                            last_report, last_gate = self.score_output(last_path, positive)
                     except Exception:  # noqa: BLE001
                         pass
                 break
@@ -560,11 +584,15 @@ class ImageService:
                 "resolution_policy": route_meta.get("resolution_policy"),
             }
         if use_quality and last_report:
-            result["quality"] = {
+            quality_payload: dict[str, Any] = {
                 **last_report.to_dict(),
                 "attempts": quality_attempts,
                 "escalated": escalated,
             }
+            guardian_payload = guardian_quality_payload(last_gate)
+            if guardian_payload is not None:
+                quality_payload["guardian"] = guardian_payload
+            result["quality"] = quality_payload
             if not last_report.passed:
                 if q_cfg.reject_bad_output and last_report.score < q_cfg.min_alive_score:
                     issues = [i.value for i in last_report.issues]

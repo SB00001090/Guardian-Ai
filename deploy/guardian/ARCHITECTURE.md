@@ -91,6 +91,7 @@ App Error → Sentry (optional) + tRPC errors.reportClientError
 - `ErrorLearningStore` — 運行時錯誤案例
 - `GrokSupervisor` — 規則 + LLM 策略指導
 - Curriculum mode `cybersec` — 安全主題訓練
+- Image pipeline (`ImageService.score_output`) calls `GuardianService.quality_gate` after every scored attempt. A score below `guardian.min_quality_score` is a failed attempt and is retried. Scorer hard failures stay failures even when the numeric score is above that threshold. Each attempt updates toddler quality milestones. The image JSON includes `quality.guardian`. Likeness renders use the same scorer path. InsightFace likeness scoring is still separate and not part of this gate.
 
 ## 4. 聊天區安全
 

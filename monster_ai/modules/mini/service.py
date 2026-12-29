@@ -10,6 +10,7 @@ from monster_ai.config import MiniModuleSettings
 from monster_ai.core.generation_repair import validate_image_file
 from monster_ai.core.self_repair import SelfRepairEngine
 from monster_ai.modules.image.comfyui import ImageService
+from monster_ai.modules.image.guardian_quality import guardian_quality_payload
 from monster_ai.modules.learning.engine import LearningEngine
 from monster_ai.modules.learning.store import LearningStore
 from monster_ai.modules.mini.checkpoints import pick_checkpoint, pick_lora
@@ -230,7 +231,11 @@ class MiniMonsterService:
             _run,
             validate=lambda p: validate_image_file(p),
         )
-        quality = self.image.quality_scorer.evaluate(path, positive).to_dict()
+        report, gate = self.image.score_output(path, positive)
+        quality = report.to_dict()
+        guardian = guardian_quality_payload(gate)
+        if guardian is not None:
+            quality["guardian"] = guardian
         return {
             "ok": True,
             "path": str(path),

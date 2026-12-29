@@ -25,6 +25,15 @@ def effective_template(template: R18Template, settings: MiniModuleSettings) -> R
 
 def quality_passed(result: dict[str, Any], *, min_score: float) -> bool:
     q = result.get("quality") or {}
+    guardian = q.get("guardian")
+    # Guardian's numeric threshold is stricter than a soft scorer miss.
+    # A high score can still pass a scorer failure; a gate score miss cannot.
+    if (
+        isinstance(guardian, dict)
+        and guardian.get("passed") is False
+        and guardian.get("score_ok") is False
+    ):
+        return False
     if q.get("passed") is True:
         return True
     if q.get("passed") is False:
