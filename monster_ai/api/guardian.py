@@ -145,6 +145,23 @@ class BrainScreenRequest(BaseModel):
     number: str | None = None
 
 
+class ClickFixAnalyzeRequest(BaseModel):
+    text: str = ""
+    source: str = Field(default="text", pattern=r"^(text|clipboard|page|process)$")
+
+
+class ClickFixProcessRequest(BaseModel):
+    parent_name: str = ""
+    process_name: str = ""
+    command_line: str = ""
+
+
+class ClickFixReviewRequest(BaseModel):
+    pattern_id: str = Field(min_length=1)
+    approve: bool
+    reviewer: str = "local"
+
+
 def _guardian(request: Request):
     svc = getattr(request.app.state, "guardian", None)
     if svc is None or not svc.settings.enabled:
@@ -557,3 +574,77 @@ async def brain_screen(body: BrainScreenRequest, request: Request) -> dict:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return result.public_dict()
+
+
+def _clickfix(request: Request):
+    from monster_ai.modules.guardian.clickfix.service import ClickFixService
+
+    svc = _guardian(request)
+    existing = getattr(request.app.state, "clickfix", None)
+    if existing is not None:
+        return existing
+    settings = svc.settings.clickfix
+    created = ClickFixService(
+        data_dir=svc.settings.data_dir,
+        use_local_llm=settings.use_local_llm,
+        ollama_url=settings.ollama_url,
+        model=settings.model,
+        clear_clipboard=settings.clear_clipboard,
+        correlate_run_mru=settings.correlate_run_mru,
+        learn=settings.learn,
+    )
+    request.app.state.clickfix = created
+    return created
+
+
+@router.get("/clickfix/status")
+async def clickfix_status(request: Request) -> dict:
+    """Local ClickFix module status. Live watching is not started by this endpoint."""
+    return _clickfix(request).status()
+
+
+@router.post("/clickfix/analyze")
+async def clickfix_analyze(body: ClickFixAnalyzeRequest, request: Request) -> dict:
+    """Analyze page text, a clipboard excerpt, or a command line. Nothing is uploaded."""
+    result = _clickfix(request).analyze(body.text, source=body.source)
+    return result.to_dict()
+
+
+@router.post("/clickfix/analyze-process")
+async def clickfix_analyze_process(body: ClickFixProcessRequest, request: Request) -> dict:
+    """Analyze one observed process. Read-only; processes are not killed."""
+    result = _clickfix(request).analyze_process(
+        parent_name=body.parent_name,
+        process_name=body.process_name,
+        command_line=body.command_line,
+    )
+    return result.to_dict()
+
+
+@router.get("/clickfix/kb")
+async def clickfix_kb(request: Request, status: str | None = None) -> dict:
+    service = _clickfix(request)
+    return {
+        "kb_version": service.knowledge_base.kb_version,
+        "patterns": service.knowledge_base.list_patterns(status),
+    }
+
+
+@router.post("/clickfix/kb/review")
+async def clickfix_kb_review(body: ClickFixReviewRequest, request: Request) -> dict:
+    try:
+        return _clickfix(request).review(
+            body.pattern_id,
+            approve=body.approve,
+            reviewer=body.reviewer,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, f"unknown pattern: {body.pattern_id}") from exc
+
+
+@router.get("/clickfix/kb/export")
+async def clickfix_kb_export(request: Request) -> dict:
+    service = _clickfix(request)
+    dest = service.runtime_dir / "knowledge_base.export.json"
+    path = service.export_knowledge_base(dest)
+    return {"ok": True, "path": str(path), "kb_version": service.knowledge_base.kb_version}

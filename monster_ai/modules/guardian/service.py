@@ -108,6 +108,14 @@ class GuardianService:
                 "channels": ["call", "sms", "message"],
                 "personal_data_mask": "local_minimal",
             },
+            "clickfix": {
+                "module": "clickfix",
+                "enabled": self.settings.clickfix.enabled,
+                "live_watch_default": False,
+                "clear_clipboard_default": False,
+                "kills_processes": False,
+                "uploads_clipboard": False,
+            },
             "training_encryption": self.settings.training_encryption_enabled,
             "training_vault": self.training_vault.status() if self.training_vault else None,
             "network_learning": (

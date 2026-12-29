@@ -36,6 +36,7 @@ See [`deploy/guardian/ARCHITECTURE.md`](deploy/guardian/ARCHITECTURE.md) · [`MA
 | Learning firewall + security alerts | Working |
 | Full-auto code repair (watchdog + git) | Working |
 | MonsterGuard Discord bot (anti-scam) | Working |
+| ClickFix detection (clipboard, process, local knowledge base) | Working |
 | Anti-collapse LoRA training (`train_image_quality_4060.py`) | Working |
 | **Guardian Ai** (E2E sync, OC fingerprint, toddler learning, error learning) | Working |
 | Cloudflare Tunnel + USB APK install (no Tailscale / QR) | Working |
@@ -61,6 +62,8 @@ See [`deploy/guardian/ARCHITECTURE.md`](deploy/guardian/ARCHITECTURE.md) · [`MA
 | `POST /api/guardian/training/migrate` | Encrypt legacy plaintext good/bad images |
 | `GET /api/guardian/network-learning/status` | Autonomous network learning (opt-in) |
 | `POST /api/guardian/quality/gate` | Quality gate — score &lt; 70% = failure |
+| `POST /api/guardian/clickfix/analyze` | Local ClickFix text / clipboard / page analysis |
+| `GET /api/guardian/clickfix/status` | ClickFix module and knowledge-base status |
 
 ### Toddler-style learning
 
@@ -461,6 +464,17 @@ After joining, run `/guard setup` in any text channel.
 
 Intercepts: fake Nitro, verification scams, crypto scams, phishing links, malware attachments, raid/spam — see [monster_ai/modules/discord/README.md](monster_ai/modules/discord/README.md).
 
+### ClickFix detection (Windows paste-and-run lures)
+
+Guardian AI can warn when clipboard text, a verification-style page excerpt, or an `explorer.exe`-spawned script host matches ClickFix indicators. Analysis stays on this machine. Live watching is opt-in and is **not** started with `run.bat`. Clipboard clearing is off unless you pass `--clear-clipboard`. Processes are not killed.
+
+```bash
+python -m monster_ai.modules.guardian.clickfix analyze --source clipboard --text "powershell -EncodedCommand SYNTHETIC_PLACEHOLDER"
+python -m monster_ai.modules.guardian.clickfix watch --clipboard --processes
+```
+
+New variants are written to a local knowledge base as **pending** until a person reviews them. Docs: [`monster_ai/modules/guardian/clickfix/README.md`](monster_ai/modules/guardian/clickfix/README.md) · [`KNOWLEDGE_BASE.md`](monster_ai/modules/guardian/clickfix/KNOWLEDGE_BASE.md).
+
 ### Integrating local ComfyUI
 
 If you run ComfyUI separately (default API: `http://127.0.0.1:8188`), enable the image module:
@@ -500,7 +514,7 @@ monster-ai/
     ├── core/          # Self-repair, health
     ├── llm/           # Ollama + fallback backends
     ├── api/           # HTTP + WebSocket routes
-    ├── modules/       # Chat, image, Discord, TTS, training
+    ├── modules/       # Chat, image, Discord, TTS, training, Guardian ClickFix
     ├── protection/    # Firewall, rate limits, alerts
     ├── persona/       # Grok uncensored presets
     └── web/static/    # Web UI
