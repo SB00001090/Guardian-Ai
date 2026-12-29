@@ -206,6 +206,10 @@ async def lifespan(app: FastAPI):
             app.state.roleplay,
         )
 
+    clickfix_runtime = getattr(app.state, "clickfix_runtime", None)
+    if clickfix_runtime is not None:
+        await clickfix_runtime.start()
+
     nl_daemon_task: asyncio.Task | None = None
     guardian = getattr(app.state, "guardian", None)
     nl_settings = getattr(getattr(guardian, "settings", None), "network_learning", None)
@@ -236,6 +240,9 @@ async def lifespan(app: FastAPI):
             await nl_daemon_task
         except asyncio.CancelledError:
             pass
+
+    if clickfix_runtime is not None:
+        await clickfix_runtime.stop()
 
     if discord_svc is not None:
         await discord_svc.stop_guard()
@@ -459,6 +466,31 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.discord = discord_svc
     app.state.mini = mini_svc
     app.state.guardian = guardian_svc
+    app.state.clickfix = None
+    app.state.clickfix_runtime = None
+    if settings.guardian.enabled and settings.guardian.clickfix.enabled:
+        from monster_ai.modules.guardian.clickfix.runtime import ClickFixRuntime
+        from monster_ai.modules.guardian.clickfix.service import ClickFixService
+
+        clickfix_settings = settings.guardian.clickfix
+        clickfix_svc = ClickFixService(
+            data_dir=settings.guardian.data_dir,
+            use_local_llm=clickfix_settings.use_local_llm,
+            ollama_url=clickfix_settings.ollama_url,
+            model=clickfix_settings.model,
+            clear_clipboard=clickfix_settings.clear_clipboard,
+            correlate_run_mru=clickfix_settings.correlate_run_mru,
+            learn=clickfix_settings.learn,
+        )
+        app.state.clickfix = clickfix_svc
+        # While the Guardian server is running, observe clipboard/process events
+        # so the web UI can show ClickFix alerts. Clearing stays config-driven and off.
+        app.state.clickfix_runtime = ClickFixRuntime(
+            clickfix_svc,
+            firewall.hub,
+            watch_clipboard=True,
+            watch_processes=True,
+        )
     app.state.ecosystem = ecosystem
     app.state.dify = DifyBridge(settings.dify)
     app.state.rate_limiter = RateLimiter(settings.protection.rate_limit_per_minute)

@@ -15,10 +15,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Lock, Shield, Wifi, Usb, Loader2 } from "lucide-react";
-import type { SecuritySnapshot } from "@/hooks/useSecurityStatus";
+import type { ClickFixAlert, SecuritySnapshot } from "@/hooks/useSecurityStatus";
 
 interface Props {
   snapshot: SecuritySnapshot | null;
+  clickfixAlerts?: ClickFixAlert[];
   threatCount: number;
   locking: boolean;
   onLock: () => void;
@@ -55,6 +56,7 @@ function StatusCard({
 
 export default function SecurityCenter({
   snapshot,
+  clickfixAlerts = [],
   threatCount,
   locking,
   onLock,
@@ -182,6 +184,32 @@ export default function SecurityCenter({
           </Button>
         </div>
       </div>
+
+      <Card className="p-4 border-border/60 bg-card/70">
+        <h3 className="font-semibold text-sm mb-1">ClickFix 即時警報</h3>
+        <p className="text-xs text-muted-foreground mb-3">
+          顯示判定、紅旗、來源、時間與已遮罩摘錄。剪貼簿內容不會上傳，清除預設關閉。
+        </p>
+        <ul className="text-xs space-y-2 max-h-56 overflow-y-auto">
+          {clickfixAlerts.map((alert, i) => {
+            const when = alert.time ? new Date(alert.time).toLocaleString("zh-HK") : "—";
+            const flags = (alert.red_flags || []).join(", ") || "—";
+            return (
+              <li key={alert.id || i} className="rounded-lg bg-muted/20 px-3 py-2">
+                <div className="font-medium text-foreground">{alert.message || "ClickFix 安全攔截"}</div>
+                <div className="text-muted-foreground">
+                  verdict {alert.verdict || "—"} · source {alert.source || "—"} · {when}
+                </div>
+                <div>red flags: {flags}</div>
+                {alert.excerpt ? <div className="text-muted-foreground">{alert.excerpt}</div> : null}
+              </li>
+            );
+          })}
+          {clickfixAlerts.length === 0 && (
+            <li className="text-muted-foreground">尚無 ClickFix 警報</li>
+          )}
+        </ul>
+      </Card>
 
       <Tabs defaultValue="crimeguard">
         <TabsList className="rounded-xl">

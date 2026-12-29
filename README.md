@@ -64,6 +64,7 @@ See [`deploy/guardian/ARCHITECTURE.md`](deploy/guardian/ARCHITECTURE.md) · [`MA
 | `POST /api/guardian/quality/gate` | Quality gate — score &lt; 70% = failure |
 | `POST /api/guardian/clickfix/analyze` | Local ClickFix text / clipboard / page analysis |
 | `GET /api/guardian/clickfix/status` | ClickFix module and knowledge-base status |
+| `GET /api/guardian/clickfix/alerts` | Recent ClickFix web-UI alerts (redacted excerpts) |
 
 ### Toddler-style learning
 
@@ -466,7 +467,7 @@ Intercepts: fake Nitro, verification scams, crypto scams, phishing links, malwar
 
 ### ClickFix detection (Windows paste-and-run lures)
 
-Guardian AI can warn when clipboard text, a verification-style page excerpt, or an `explorer.exe`-spawned script host matches ClickFix indicators. Analysis stays on this machine. Live watching is opt-in and is **not** started with `run.bat`. Clipboard clearing is off unless you pass `--clear-clipboard`. Processes are not killed.
+Guardian AI can warn when clipboard text, a verification-style page excerpt, or an `explorer.exe`-spawned script host matches ClickFix indicators. Analysis stays on this machine. While Guardian AI is running via `run.bat`, ClickFix watches locally and pushes alerts on `/api/security/ws/alerts`. The web UI shows a bottom-right notice with verdict, red flags, source, time, and a redacted excerpt. Clipboard clearing is off unless you pass `--clear-clipboard`. Processes are not killed. Clipboard contents are not uploaded.
 
 ```bash
 python -m monster_ai.modules.guardian.clickfix analyze --source clipboard --text "powershell -EncodedCommand SYNTHETIC_PLACEHOLDER"

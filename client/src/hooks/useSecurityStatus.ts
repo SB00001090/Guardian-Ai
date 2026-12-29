@@ -45,6 +45,18 @@ export interface GuardianSecurityStatus {
   toddler_learning?: { stage?: string };
 }
 
+export interface ClickFixAlert {
+  id?: string;
+  kind?: string;
+  level?: string;
+  message?: string;
+  verdict?: string;
+  red_flags?: string[];
+  source?: string;
+  time?: string;
+  excerpt?: string;
+}
+
 export interface SecuritySnapshot {
   monsterlock: MonsterLockStatus;
   crimeguard: CrimeGuardStatus;
@@ -102,6 +114,7 @@ function deriveAggregateAlert(cg: CrimeGuardStatus, ml: MonsterLockStatus) {
 
 export function useSecurityStatus() {
   const [snapshot, setSnapshot] = useState<SecuritySnapshot | null>(null);
+  const [clickfixAlerts, setClickfixAlerts] = useState<ClickFixAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [locking, setLocking] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
@@ -120,6 +133,14 @@ export function useSecurityStatus() {
       });
     } catch {
       // Python backend may be offline during dev
+    }
+    try {
+      const clickfix = await fetchJson<{ alerts: ClickFixAlert[] }>(
+        "/api/guardian/clickfix/alerts?limit=12"
+      );
+      setClickfixAlerts(clickfix.alerts || []);
+    } catch {
+      // ClickFix alerts stay local; ignore if Guardian is offline
     } finally {
       setLoading(false);
     }
@@ -138,9 +159,23 @@ export function useSecurityStatus() {
       wsRef.current = ws;
       ws.onmessage = (ev) => {
         try {
-          const data = JSON.parse(ev.data as string);
-          const msg = data.message || data.summary || "安全警報";
-          toast.warning(msg, { duration: 6000 });
+          const data = JSON.parse(ev.data as string) as ClickFixAlert & {
+            summary?: string;
+          };
+          if (data.kind === "clickfix") {
+            const flags = (data.red_flags || []).join(", ");
+            const when = data.time ? new Date(data.time).toLocaleString("zh-HK") : "";
+            toast.warning(data.message || "ClickFix 安全攔截", {
+              duration: 10000,
+              position: "bottom-right",
+              description: `verdict ${data.verdict || "—"} · source ${data.source || "—"} · ${when}${
+                flags ? ` · red flags: ${flags}` : ""
+              }${data.excerpt ? ` · ${data.excerpt}` : ""}`,
+            });
+          } else {
+            const msg = data.message || data.summary || "安全警報";
+            toast.warning(msg, { duration: 6000, position: "bottom-right" });
+          }
           void refresh();
         } catch {
           /* ignore */
@@ -218,6 +253,7 @@ export function useSecurityStatus() {
 
   return {
     snapshot,
+    clickfixAlerts,
     loading,
     locking,
     aggregateStatus,

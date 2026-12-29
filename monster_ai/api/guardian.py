@@ -597,16 +597,55 @@ def _clickfix(request: Request):
     return created
 
 
+async def _publish_clickfix(request: Request, result) -> None:
+    runtime = getattr(request.app.state, "clickfix_runtime", None)
+    if runtime is not None:
+        await runtime.publish_result(result)
+        return
+    from monster_ai.modules.guardian.clickfix.alerts import alert_from_result
+    from monster_ai.protection.notifications.hub import SecurityAlert
+
+    alert = alert_from_result(result)
+    if alert is None:
+        return
+    _clickfix(request).remember_alert(alert)
+    hub = getattr(getattr(request.app.state, "firewall", None), "hub", None)
+    if hub is None:
+        return
+    await hub.notify(
+        SecurityAlert(
+            level=str(alert.get("level") or "warn"),
+            message=str(alert.get("message") or "ClickFix 安全攔截"),
+            action=str(alert.get("action") or "warn"),
+            extra=alert,
+        )
+    )
+
+
 @router.get("/clickfix/status")
 async def clickfix_status(request: Request) -> dict:
-    """Local ClickFix module status. Live watching is not started by this endpoint."""
-    return _clickfix(request).status()
+    """Local ClickFix module status. Clipboard clearing stays off by default."""
+    payload = _clickfix(request).status()
+    settings = _guardian(request).settings.clickfix
+    runtime = getattr(request.app.state, "clickfix_runtime", None)
+    payload["enabled"] = bool(settings.enabled)
+    payload["watch_clipboard"] = bool(settings.watch_clipboard)
+    payload["watch_processes"] = bool(settings.watch_processes)
+    payload["server_watch_active"] = runtime is not None
+    return payload
+
+
+@router.get("/clickfix/alerts")
+async def clickfix_alerts(request: Request, limit: int = 20) -> dict:
+    """Recent ClickFix alerts. Excerpts are redacted; clipboard dumps are not stored."""
+    return {"alerts": _clickfix(request).recent_alerts(limit)}
 
 
 @router.post("/clickfix/analyze")
 async def clickfix_analyze(body: ClickFixAnalyzeRequest, request: Request) -> dict:
     """Analyze page text, a clipboard excerpt, or a command line. Nothing is uploaded."""
     result = _clickfix(request).analyze(body.text, source=body.source)
+    await _publish_clickfix(request, result)
     return result.to_dict()
 
 
@@ -618,6 +657,7 @@ async def clickfix_analyze_process(body: ClickFixProcessRequest, request: Reques
         process_name=body.process_name,
         command_line=body.command_line,
     )
+    await _publish_clickfix(request, result)
     return result.to_dict()
 
 

@@ -42,7 +42,7 @@ python -m monster_ai.modules.guardian.clickfix analyze --source page --text "Hum
 python -m monster_ai.modules.guardian.clickfix analyze-process --parent explorer.exe --name powershell.exe --command-line "powershell.exe -WindowStyle Hidden -EncodedCommand SYNTHETIC_PLACEHOLDER"
 ```
 
-Watch on Windows (does not start with the main Guardian server):
+Watch on Windows (the Guardian server also watches locally while it is running, so the web UI can show alerts):
 
 ```bat
 python -m monster_ai.modules.guardian.clickfix watch --clipboard --processes
@@ -81,15 +81,16 @@ print(result.to_dict())
 | Method | Path | Purpose |
 |--------|------|---------|
 | `GET` | `/api/guardian/clickfix/status` | Module and knowledge-base status |
+| `GET` | `/api/guardian/clickfix/alerts` | Recent ClickFix alerts (redacted excerpts) |
 | `POST` | `/api/guardian/clickfix/analyze` | Analyze text (`text`, `source`) |
 | `POST` | `/api/guardian/clickfix/analyze-process` | Analyze one observed process |
 | `GET` | `/api/guardian/clickfix/kb` | List patterns (`?status=pending`) |
 | `POST` | `/api/guardian/clickfix/kb/review` | Approve or reject a pending pattern |
 | `GET` | `/api/guardian/clickfix/kb/export` | Export the knowledge base locally |
 
-These endpoints do not start clipboard or process watchers. Start `watch` yourself on the Windows machine you want to protect.
+When Guardian AI is running (`run.bat`), ClickFix watches the local clipboard and processes if `guardian.clickfix.enabled` is true. A suspicious clipboard, page, or process finding is pushed on the existing `/api/security/ws/alerts` websocket. The web UI shows a bottom-right security interception notice with verdict, red flags, source, time, and a redacted excerpt.
 
-Config defaults in `config.example.yaml` under `guardian.clickfix`: watching off, clipboard clearing off, local LLM on.
+Config lives under `guardian.clickfix` in `config.example.yaml` (not under `protection:`). Defaults: enabled on, clipboard/process watching on with the server, clipboard clearing off, local LLM on.
 
 Runtime files (gitignored under `data/guardian/`):
 

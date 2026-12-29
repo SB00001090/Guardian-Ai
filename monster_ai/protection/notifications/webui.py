@@ -26,6 +26,7 @@ class WebUINotifier:
             "message": alert.message,
             "ip": alert.ip,
             "action": alert.action,
+            **alert.extra,
         }
         dead: list[WebSocket] = []
         for ws in self._clients:

@@ -261,7 +261,7 @@ function App() {
             <ThemeProvider defaultTheme="dark" switchable>
               <BackendProvider>
                 <TooltipProvider>
-                  <Toaster />
+                  <Toaster position="bottom-right" />
                   <Router />
                 </TooltipProvider>
               </BackendProvider>
@@ -282,7 +282,7 @@ function App() {
                 {showLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
                 {!showLoading && (
                   <>
-                    <Toaster />
+                    <Toaster position="bottom-right" />
                     <Router />
                   </>
                 )}

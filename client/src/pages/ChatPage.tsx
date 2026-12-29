@@ -604,6 +604,7 @@ export default function ChatPage() {
         {showSecurity ? (
           <SecurityCenter
             snapshot={security.snapshot}
+            clickfixAlerts={security.clickfixAlerts}
             threatCount={security.threatCount}
             locking={security.locking}
             onLock={() => void security.triggerLock()}
