@@ -17,9 +17,10 @@ SCHEMA_VERSION = 1
 SEED_PATH = Path(__file__).with_name("seed_knowledge_base.json")
 _MATCHABLE = {"approved", "pending"}
 _ALIASES = {
-    "paste": {"paste", "paste_or_run", "ctrl+v"},
-    "paste_or_run": {"paste", "paste_or_run", "ctrl+v"},
-    "ctrl+v": {"ctrl+v", "paste", "paste_or_run"},
+    "paste": {"paste", "paste_or_run", "paste_instruction", "ctrl+v"},
+    "paste_or_run": {"paste", "paste_or_run", "paste_instruction", "ctrl+v"},
+    "paste_instruction": {"paste", "paste_or_run", "paste_instruction", "ctrl+v"},
+    "ctrl+v": {"ctrl+v", "paste", "paste_or_run", "paste_instruction"},
     "encodedcommand": {"encodedcommand", "base64"},
     "irm_or_iwr": {"irm_or_iwr", "download_cradle"},
     "download_cradle": {"download_cradle", "irm_or_iwr"},
@@ -67,6 +68,7 @@ class ClickFixKnowledgeBase:
         if not self.path.is_file():
             self._install_seed()
         self._data = self._load()
+        self._merge_missing_seed_patterns()
 
     def _install_seed(self) -> None:
         if self.seed_path.is_file():
@@ -94,6 +96,32 @@ class ClickFixKnowledgeBase:
         raw.setdefault("patterns", [])
         raw.setdefault("history", [])
         return raw
+
+    def _merge_missing_seed_patterns(self) -> None:
+        """Append new seed ids to an existing runtime knowledge base.
+
+        Learned, approved, and rejected rows stay in place. Existing seed ids
+        are not rewritten, so a local review is preserved.
+        """
+        if not self.seed_path.is_file():
+            return
+        try:
+            seed = json.loads(self.seed_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        existing_ids = {row.get("id") for row in self._data.get("patterns", [])}
+        added: list[str] = []
+        for pattern in seed.get("patterns") or []:
+            pattern_id = pattern.get("id")
+            if not pattern_id or pattern_id in existing_ids:
+                continue
+            self._data.setdefault("patterns", []).append(deepcopy(pattern))
+            existing_ids.add(pattern_id)
+            added.append(str(pattern_id))
+        if not added:
+            return
+        self._record_history("seed_merge", ",".join(added))
+        self.save()
 
     def save(self) -> None:
         self._data["updated_at"] = utc_now()

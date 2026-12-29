@@ -13,8 +13,9 @@ from monster_ai.modules.guardian.clickfix.redact import redact_excerpt
 JUDGE_SYSTEM = """You are a local defensive classifier for ClickFix social-engineering.
 Return JSON only:
 {"verdict":"yes|no|suspicious","red_flags":["..."],"recommended_action":"warn|allow|review"}
-Decide whether the excerpt looks like a fake verification lure or a paste-and-run command.
-Do not generate commands, payloads, or attack steps."""
+Decide whether the excerpt looks like a fake verification lure, an AI or
+deepfake impersonation that asks the user to paste or run a command, or a
+paste-and-run command. Do not generate commands, payloads, or attack steps."""
 
 _JSON = re.compile(r"\{.*\}", re.S)
 GenerateFn = Callable[[str, str], str]
