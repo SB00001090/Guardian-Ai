@@ -11,21 +11,21 @@
 ## Release title
 
 ```
-Guardian Ai v1.1.0-threat-intel-20261229
+Guardian Ai v1.1.0-threat-intel-20261230
 ```
 
 ## Release body
 
 ```markdown
-## Guardian Ai v1.1.0-threat-intel-20261229
+## Guardian Ai v1.1.0-threat-intel-20261230
 
 **Developed by Suckbob | Guardian Ai**
 
-### 威脅情報更新（Grok 4.7 分析 2026-12-29）
+### 威脅情報更新（Grok 4.7 分析 2026-12-30）
 
-- 更新 `deploy/guardian/THREAT_INTEL_2026-12-29.md`：AI Agentic (ARTEX) 攻擊、ByteDance UI-TARS CVE-2026-81735 (CVSS 10.0 missing auth RCE)、NemesIIS 等 unauth RCE、Deepfake 詐騙。
-- 強化方案：Threat Intel 入取、行為異常偵測、反詐騙/Deepfake 對抗、Self-Healing 人工關卡。
-- 優先 local-first、最小權限、可逆性。
+- 新增 `deploy/guardian/THREAT_INTEL_2026-12-30.md`：最新 AI Agentic (ARTEX) 大規模利用、ByteDance UI-TARS CVE-2026-81735 (CVSS 10.0 missing auth RCE, npm 仍未修)、NemesIIS 等 unauth RCE、CISA KEV 新增、Deepfake/假冒詐騙浪潮。
+- 強化方案：Threat Intel 入取、行為異常偵測（對抗 AI 代理）、反詐騙/Deepfake 對抗、Self-Healing 人工關卡、供應鏈扫描。
+- 優先 local-first、最小權限、可逆性、用戶可控。
 
 ### 新功能（保留以往）
 
@@ -49,14 +49,14 @@ Guardian Ai v1.1.0-threat-intel-20261229
 - 遠端: Cloudflare Tunnel + 手動貼上 HTTPS URL
 - Android: GitHub Releases APK + USB adb install
 
-Docs: [THREAT_INTEL_2026-12-29.md](deploy/guardian/THREAT_INTEL_2026-12-29.md) · [ARCHITECTURE.md](deploy/guardian/ARCHITECTURE.md)
+Docs: [THREAT_INTEL_2026-12-30.md](deploy/guardian/THREAT_INTEL_2026-12-30.md) · [ARCHITECTURE.md](deploy/guardian/ARCHITECTURE.md)
 ```
 
 ## 建議操作
 
 1. 在 GitHub UI 或使用 gh CLI 建立新 Release，使用以上標題與內容。
-2. 不要刪除舊的 v1.0.0-guardian-ai tag/版本，以保留回滾。
-3. 完全覆蓋庫內容風險高，已避免執行。
+2. 不要刪除舊的 v1.0.0-guardian-ai 或 v1.3.1 tag/版本，以保留回滾。
+3. 完全覆蓋庫內容風險高，已避免執行破壞性更新。本次僅更新威脅情報檔案與模板。
 
 ## Repo description（保持）
 
