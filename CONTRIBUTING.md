@@ -26,7 +26,7 @@ Thank you for helping build a local-first, open-source AI platform.
 - `monster_ai/core/` — self-repair, health checks
 - `monster_ai/llm/` — LLM backends (Ollama, fallback)
 - `monster_ai/api/` — HTTP and WebSocket routes
-- `monster_ai/modules/` — optional feature modules (image, Discord, TTS, training)
+- `monster_ai/modules/` — optional feature modules (image, Discord, TTS, training, Guardian ClickFix)
 - `monster_ai/web/static/` — web UI
 
 ## How to add a module

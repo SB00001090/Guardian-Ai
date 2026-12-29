@@ -484,6 +484,20 @@ class GuardianNetworkLearningSettings(BaseModel):
     daemon_interval_seconds: int = 1800
 
 
+class ClickFixSettings(BaseModel):
+    """Local ClickFix detection. Live watching stays off until the operator starts it."""
+
+    enabled: bool = True
+    watch_clipboard: bool = False
+    watch_processes: bool = False
+    clear_clipboard: bool = False
+    use_local_llm: bool = True
+    ollama_url: str = "http://127.0.0.1:11434"
+    model: str = "llama3.2:3b"
+    correlate_run_mru: bool = True
+    learn: bool = True
+
+
 class GuardianSettings(BaseModel):
     """Guardian Ai — cloud sync, OC protection, toddler learning, error learning."""
 
@@ -514,6 +528,7 @@ class GuardianSettings(BaseModel):
     network_learning: GuardianNetworkLearningSettings = Field(
         default_factory=GuardianNetworkLearningSettings
     )
+    clickfix: ClickFixSettings = Field(default_factory=ClickFixSettings)
 
 
 class Settings(BaseModel):

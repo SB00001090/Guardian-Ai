@@ -360,3 +360,13 @@ guardian:
     max_topics_per_run: 3
     allow_anonymous_metrics: false
     art_triage_enabled: true
+  clickfix:
+    enabled: true
+    watch_clipboard: false
+    watch_processes: false
+    clear_clipboard: false
+    use_local_llm: true
+    ollama_url: "http://127.0.0.1:11434"
+    model: "llama3.2:3b"
+    correlate_run_mru: true
+    learn: true
