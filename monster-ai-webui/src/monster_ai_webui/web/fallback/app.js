@@ -14,6 +14,7 @@ const crimeguardEvents = document.getElementById("crimeguard-events");
 const callguardDot = document.getElementById("callguard-dot");
 const callguardLabel = document.getElementById("callguard-label");
 const callguardEvents = document.getElementById("callguard-events");
+const clickfixEvents = document.getElementById("clickfix-events");
 const hardwareTierEl = document.getElementById("hardware-tier");
 
 const PERSONA_KEY = "monster_ai_persona";
@@ -215,14 +216,92 @@ function updatePersonaUi() {
   }
 }
 
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatClickFixAlert(alert) {
+  const flags = Array.isArray(alert.red_flags) ? alert.red_flags.join(", ") : "";
+  const when = alert.time ? new Date(alert.time).toLocaleString() : "";
+  const excerpt = alert.excerpt ? ` · ${alert.excerpt}` : "";
+  return {
+    title: alert.message || "ClickFix 安全攔截",
+    meta: `verdict ${alert.verdict || "—"} · source ${alert.source || "—"} · ${when}`,
+    flags: flags ? `red flags: ${flags}` : "",
+    excerpt: excerpt,
+  };
+}
+
+function rememberClickFixEvent(alert) {
+  if (!clickfixEvents || alert.kind !== "clickfix") return;
+  const item = formatClickFixAlert(alert);
+  const li = document.createElement("li");
+  li.className = alert.level || "warn";
+  li.textContent = `[${item.meta}] ${item.title}${item.flags ? " · " + item.flags : ""}${alert.excerpt ? " · " + alert.excerpt : ""}`;
+  if (clickfixEvents.firstElementChild && clickfixEvents.firstElementChild.textContent === "尚無 ClickFix 警報") {
+    clickfixEvents.innerHTML = "";
+  }
+  clickfixEvents.prepend(li);
+}
+
 function showSecurityToast(alert) {
   if (!securityToasts) return;
   const div = document.createElement("div");
   div.className = `security-toast ${alert.level || "warn"}`;
-  const ip = alert.ip ? ` · ${alert.ip}` : "";
-  div.textContent = `${alert.message || "Security alert"}${ip}`;
+  if (alert.kind === "clickfix") {
+    const item = formatClickFixAlert(alert);
+    div.innerHTML = "";
+    const title = document.createElement("strong");
+    title.textContent = item.title;
+    div.appendChild(title);
+    const meta = document.createElement("span");
+    meta.className = "toast-meta";
+    meta.textContent = item.meta;
+    div.appendChild(meta);
+    if (item.flags) {
+      const flags = document.createElement("span");
+      flags.className = "toast-meta";
+      flags.textContent = item.flags;
+      div.appendChild(flags);
+    }
+    if (alert.excerpt) {
+      const excerpt = document.createElement("span");
+      excerpt.className = "toast-excerpt";
+      excerpt.textContent = alert.excerpt;
+      div.appendChild(excerpt);
+    }
+    rememberClickFixEvent(alert);
+  } else {
+    const ip = alert.ip ? ` · ${alert.ip}` : "";
+    div.textContent = `${alert.message || "Security alert"}${ip}`;
+  }
   securityToasts.appendChild(div);
-  setTimeout(() => div.remove(), 8000);
+  setTimeout(() => div.remove(), 10000);
+}
+
+async function fetchClickFixAlerts() {
+  if (!clickfixEvents) return;
+  try {
+    const res = await fetch("/api/guardian/clickfix/alerts?limit=12");
+    const data = await res.json();
+    const alerts = data.alerts || [];
+    if (!alerts.length) {
+      clickfixEvents.innerHTML = "<li>尚無 ClickFix 警報</li>";
+      return;
+    }
+    clickfixEvents.innerHTML = alerts
+      .map((alert) => {
+        const item = formatClickFixAlert(alert);
+        return `<li class="${alert.level || "warn"}">[${escapeHtml(item.meta)}] ${escapeHtml(item.title)}${item.flags ? " · " + escapeHtml(item.flags) : ""}${alert.excerpt ? " · " + escapeHtml(alert.excerpt) : ""}</li>`;
+      })
+      .join("");
+  } catch {
+    /* ignore */
+  }
 }
 
 function connectSecurityAlerts() {
@@ -301,7 +380,9 @@ connectSecurityAlerts();
 fetchMonsterLock();
 fetchCrimeGuard();
 fetchCallGuard();
+fetchClickFixAlerts();
 setInterval(fetchHealth, 15000);
 setInterval(fetchMonsterLock, 1000);
 setInterval(fetchCrimeGuard, 1000);
 setInterval(fetchCallGuard, 2000);
+setInterval(fetchClickFixAlerts, 4000);

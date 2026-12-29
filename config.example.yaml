@@ -362,8 +362,10 @@ guardian:
     art_triage_enabled: true
   clickfix:
     enabled: true
-    watch_clipboard: false
-    watch_processes: false
+    # Live clipboard/process observation starts with the Guardian server (run.bat).
+    # Clipboard clearing stays off. Processes are not killed. Nothing is uploaded.
+    watch_clipboard: true
+    watch_processes: true
     clear_clipboard: false
     use_local_llm: true
     ollama_url: "http://127.0.0.1:11434"

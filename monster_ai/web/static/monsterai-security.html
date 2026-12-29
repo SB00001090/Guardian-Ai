@@ -22,6 +22,11 @@
     .dot-warn { background:#f59e0b; box-shadow:0 0 8px rgba(245,158,11,.6); }
     .dot-lock { background:#ef4444; box-shadow:0 0 8px rgba(239,68,68,.6); }
     @media (prefers-reduced-motion: reduce) { .dot-ok,.dot-warn,.dot-lock { box-shadow:none; } }
+    #security-toasts { position:fixed; bottom:1rem; right:1rem; z-index:1000; display:flex; flex-direction:column; gap:.5rem; max-width:360px; pointer-events:none; }
+    .security-toast { padding:.75rem 1rem; border-radius:8px; font-size:.85rem; border:1px solid #2a2f3d; background:#16161f; box-shadow:0 4px 12px rgba(0,0,0,.35); }
+    .security-toast.warn { border-color:#f59e0b; color:#fbbf24; }
+    .security-toast.block { border-color:#ef4444; color:#f87171; }
+    .security-toast .toast-meta { display:block; margin-top:.35rem; font-size:.75rem; color:#9ca3af; }
   </style>
 </head>
 <body class="bg-cyber-bg text-white min-h-screen flex flex-col md:flex-row">
@@ -79,7 +84,7 @@
     </section>
 
     <!-- 安全中心 -->
-    <section id="view-security" class="hidden flex-1 overflow-y-auto p-6 space-y-6">
+    <section id="view-security" class="hidden flex-1 overflow-y-auto p-6 pb-40 space-y-6">
       <h1 class="text-2xl font-bold flex items-center gap-2">🛡 安全中心</h1>
       <div id="threat-stats" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
       <div id="status-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
@@ -92,8 +97,14 @@
         <h3 class="font-semibold mb-3 text-sm">最近匿名舉報</h3>
         <div id="reports-table" class="text-xs overflow-x-auto"></div>
       </div>
+      <div class="p-4 rounded-xl bg-cyber-card border border-white/10">
+        <h3 class="font-semibold mb-3 text-sm">ClickFix 即時警報</h3>
+        <p class="text-xs text-gray-500 mb-2">只顯示判定、紅旗、來源、時間與已遮罩摘錄。剪貼簿內容不會上傳，也不會預設清除。</p>
+        <ul id="clickfix-alerts" class="text-xs space-y-2 text-gray-300"><li class="text-gray-500">尚無 ClickFix 警報</li></ul>
+      </div>
     </section>
   </main>
+  <div id="security-toasts" aria-live="polite"></div>
 
   <script>
     let snapshot = null;
@@ -163,8 +174,64 @@
       poll();
     }
 
+    function escapeHtml(value) {
+      return String(value || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderClickFixAlerts(alerts) {
+      const list = document.getElementById('clickfix-alerts');
+      if (!alerts || !alerts.length) {
+        list.innerHTML = '<li class="text-gray-500">尚無 ClickFix 警報</li>';
+        return;
+      }
+      list.innerHTML = alerts.map((alert) => {
+        const flags = Array.isArray(alert.red_flags) ? alert.red_flags.join(', ') : '';
+        const when = alert.time ? new Date(alert.time).toLocaleString('zh-HK') : '';
+        return `<li class="rounded-lg bg-white/5 px-3 py-2"><div class="font-semibold">${escapeHtml(alert.message || 'ClickFix 安全攔截')}</div><div class="text-gray-500">verdict ${escapeHtml(alert.verdict)} · source ${escapeHtml(alert.source)} · ${escapeHtml(when)}</div><div>red flags: ${escapeHtml(flags || '—')}</div><div class="text-gray-400">${escapeHtml(alert.excerpt || '')}</div></li>`;
+      }).join('');
+    }
+
+    function showSecurityToast(alert) {
+      const box = document.getElementById('security-toasts');
+      const div = document.createElement('div');
+      div.className = 'security-toast ' + (alert.level || 'warn');
+      if (alert.kind === 'clickfix') {
+        const flags = Array.isArray(alert.red_flags) ? alert.red_flags.join(', ') : '';
+        const when = alert.time ? new Date(alert.time).toLocaleString('zh-HK') : '';
+        div.innerHTML = `<strong>${escapeHtml(alert.message || 'ClickFix 安全攔截')}</strong><span class="toast-meta">verdict ${escapeHtml(alert.verdict)} · source ${escapeHtml(alert.source)} · ${escapeHtml(when)}</span><span class="toast-meta">red flags: ${escapeHtml(flags || '—')}</span><span class="toast-meta">${escapeHtml(alert.excerpt || '')}</span>`;
+      } else {
+        div.textContent = alert.message || '安全警報';
+      }
+      box.appendChild(div);
+      setTimeout(() => div.remove(), 10000);
+    }
+
+    async function pollClickFix() {
+      try {
+        const data = await fetch('/api/guardian/clickfix/alerts?limit=12').then(r => r.json());
+        renderClickFixAlerts(data.alerts || []);
+      } catch (e) { console.warn('clickfix', e); }
+    }
+
+    function connectSecurityAlerts() {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${location.host}/api/security/ws/alerts`);
+      ws.onmessage = (event) => {
+        try {
+          const alert = JSON.parse(event.data);
+          showSecurityToast(alert);
+          if (alert.kind === 'clickfix') pollClickFix();
+        } catch (e) { /* ignore */ }
+      };
+      ws.onclose = () => setTimeout(connectSecurityAlerts, 5000);
+      ws.onerror = () => ws.close();
+    }
+
     poll();
+    pollClickFix();
+    connectSecurityAlerts();
     setInterval(poll, 3000);
+    setInterval(pollClickFix, 4000);
   </script>
 </body>
 </html>

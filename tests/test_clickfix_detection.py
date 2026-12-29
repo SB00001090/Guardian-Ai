@@ -277,3 +277,96 @@ def test_clickfix_api_analyze_stays_local(tmp_path: Path):
     )
     assert allowed.status_code == 200
     assert allowed.json()["verdict"] == "no"
+
+
+def test_clickfix_alert_payload_uses_redacted_excerpt(tmp_path: Path):
+    from monster_ai.modules.guardian.clickfix.alerts import alert_from_result
+
+    detector = _detector(tmp_path, learn=False)
+    raw = SYNTH_PS_IRM + " https://example.invalid/secret-path"
+    result = detector.analyze(raw, source="clipboard")
+    alert = alert_from_result(result)
+    assert alert is not None
+    assert alert["kind"] == "clickfix"
+    assert alert["verdict"] == "yes"
+    assert alert["source"] == "clipboard"
+    assert alert["time"]
+    assert alert["red_flags"]
+    assert all(not str(flag).startswith("kb:") for flag in alert["red_flags"])
+    assert "https://example.invalid/secret-path" not in alert["excerpt"]
+    assert alert["uploads_clipboard"] is False
+    assert alert["clipboard_cleared"] is False
+    assert alert_from_result(detector.analyze(BENIGN, source="page")) is None
+
+
+def test_clickfix_webui_alert_uses_existing_security_websocket(tmp_path: Path):
+    from fastapi.testclient import TestClient
+
+    from monster_ai.app import create_app
+    from monster_ai.config import Settings
+
+    settings = Settings()
+    settings.guardian.data_dir = str(tmp_path / "guardian")
+    settings.guardian.clickfix.use_local_llm = False
+    settings.guardian.clickfix.clear_clipboard = False
+    settings.persona.enabled = False
+    settings.learning.enabled = False
+    settings.protection.monsterlock.enabled = False
+    settings.protection.monsterlock.self_destruct_enabled = False
+
+    with TestClient(create_app(settings)) as client:
+        status = client.get("/api/guardian/clickfix/status")
+        assert status.status_code == 200
+        body = status.json()
+        assert body["clear_clipboard"] is False
+        assert body["kills_processes"] is False
+        assert body["uploads_clipboard"] is False
+        assert body["alert_channel"] == "/api/security/ws/alerts"
+
+        with client.websocket_connect("/api/security/ws/alerts") as ws:
+            flagged = client.post(
+                "/api/guardian/clickfix/analyze",
+                json={"text": SYNTH_MSHTA, "source": "clipboard"},
+            )
+            assert flagged.status_code == 200
+            assert flagged.json()["verdict"] == "yes"
+            alert = ws.receive_json()
+            assert alert["kind"] == "clickfix"
+            assert alert["verdict"] == "yes"
+            assert alert["source"] == "clipboard"
+            assert alert["time"]
+            assert alert["red_flags"]
+            assert all(not str(flag).startswith("kb:") for flag in alert["red_flags"])
+            assert "excerpt" in alert
+            assert "http://example.invalid/fixture" not in alert["excerpt"]
+            assert len(alert["excerpt"]) <= 120
+
+        recent = client.get("/api/guardian/clickfix/alerts")
+        assert recent.status_code == 200
+        rows = recent.json()["alerts"]
+        assert rows
+        assert rows[0]["source"] == "clipboard"
+        assert rows[0]["verdict"] == "yes"
+        assert rows[0]["red_flags"]
+        assert rows[0]["time"]
+        security = client.get("/api/security/alerts")
+        assert security.status_code == 200
+        assert any(item.get("kind") == "clickfix" for item in security.json()["alerts"])
+
+        page = client.post(
+            "/api/guardian/clickfix/analyze",
+            json={"text": SYNTH_LURE, "source": "page"},
+        )
+        assert page.status_code == 200
+        assert page.json()["verdict"] in {"yes", "suspicious"}
+
+        proc = client.post(
+            "/api/guardian/clickfix/analyze-process",
+            json={
+                "parent_name": "explorer.exe",
+                "process_name": "powershell.exe",
+                "command_line": SYNTH_HIDDEN_PROC,
+            },
+        )
+        assert proc.status_code == 200
+        assert proc.json()["verdict"] == "yes"

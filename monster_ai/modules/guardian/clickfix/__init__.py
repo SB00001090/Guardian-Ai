@@ -1,8 +1,9 @@
 """Defensive ClickFix detection for Guardian AI.
 
 Clipboard and process monitors observe locally, log redacted findings, and
-never upload clipboard contents. Live watching is opt-in. Clipboard clearing
-is off by default. Processes are never killed.
+never upload clipboard contents. When the Guardian server is running and
+ClickFix is enabled, clipboard watching feeds web UI alerts. Clipboard
+clearing is off by default. Processes are never killed.
 """
 
 from monster_ai.modules.guardian.clickfix.detector import ClickFixDetector, DetectionResult

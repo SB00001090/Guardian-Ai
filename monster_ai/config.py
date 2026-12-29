@@ -485,11 +485,14 @@ class GuardianNetworkLearningSettings(BaseModel):
 
 
 class ClickFixSettings(BaseModel):
-    """Local ClickFix detection. Live watching stays off until the operator starts it."""
+    """Local ClickFix detection. The Guardian server watches locally when enabled.
+
+    Clipboard clearing stays off unless the operator opts in. Processes are not killed.
+    """
 
     enabled: bool = True
-    watch_clipboard: bool = False
-    watch_processes: bool = False
+    watch_clipboard: bool = True
+    watch_processes: bool = True
     clear_clipboard: bool = False
     use_local_llm: bool = True
     ollama_url: str = "http://127.0.0.1:11434"
