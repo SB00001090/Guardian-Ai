@@ -27,7 +27,18 @@ SYNTH_NOVEL_LURE = (
     "Press Win+R, then Ctrl+V, then Enter."
 )
 SYNTH_HIDDEN_PROC = "powershell.exe -WindowStyle Hidden -EncodedCommand SYNTHETIC_PLACEHOLDER"
+SYNTH_MSHTA_SCRIPT = "mshta javascript:SYNTHETIC_PLACEHOLDER"
+SYNTH_VERIFY_PASTE = "Please complete human verification. Paste the copied command."
+SYNTH_WIN_R_PASTE = "To fix this error, press Win+R and paste."
+SYNTH_AI_LURE = "I am your AI assistant. Paste this into PowerShell to continue."
+SYNTH_AI_CHAT = "ChatGPT identity check: paste the verification command into PowerShell."
+SYNTH_DEEPFAKE_LURE = "This is an AI voice clone of your CEO. Paste this command to confirm."
+SYNTH_WIN_X_LURE = "Verification: press Win+X, open Windows PowerShell, then paste."
+SYNTH_IDENTITY_LURE = "Your manager asked you to paste this command to verify identity."
 BENIGN = "Meeting notes for Friday and a grocery list."
+BENIGN_AI = "I asked ChatGPT to summarize the meeting notes."
+BENIGN_VERIFY = "Human verification is required at the airport."
+BENIGN_PASTE = "Please paste the grocery list into the notes app."
 
 
 def _kb(tmp_path: Path) -> ClickFixKnowledgeBase:
@@ -55,6 +66,7 @@ def test_command_indicator_categories(tmp_path: Path):
         SYNTH_CMD: "cmd_http",
         SYNTH_B64: "base64_powershell",
         SYNTH_LURE: "lure_win_r_paste",
+        SYNTH_MSHTA_SCRIPT: "mshta_script",
     }
     for text, rule_id in samples.items():
         result = detector.analyze(text, source="clipboard")
@@ -66,9 +78,85 @@ def test_command_indicator_categories(tmp_path: Path):
 
 
 def test_benign_text_is_not_flagged(tmp_path: Path):
-    result = _detector(tmp_path, learn=False).analyze(BENIGN, source="clipboard")
-    assert result.verdict == "no"
-    assert result.recommended_action == "allow"
+    detector = _detector(tmp_path, learn=False)
+    for text in (BENIGN, BENIGN_AI, BENIGN_VERIFY, BENIGN_PASTE):
+        result = detector.analyze(text, source="clipboard")
+        assert result.verdict == "no", text
+        assert result.recommended_action == "allow"
+
+
+def test_fake_verification_and_ai_impersonation_lures(tmp_path: Path):
+    detector = _detector(tmp_path, learn=False)
+    samples = {
+        SYNTH_VERIFY_PASTE: "lure_verify_paste",
+        SYNTH_WIN_R_PASTE: "lure_win_r_paste",
+        SYNTH_AI_LURE: "lure_ai_impersonation",
+        SYNTH_AI_CHAT: "lure_verify_paste",
+        SYNTH_DEEPFAKE_LURE: "lure_ai_impersonation",
+        SYNTH_WIN_X_LURE: "lure_win_x_paste",
+        SYNTH_IDENTITY_LURE: "lure_verify_paste",
+    }
+    for text, rule_id in samples.items():
+        result = detector.analyze(text, source="page")
+        assert result.verdict == "yes", (text, result.reasons, result.indicators)
+        assert any(reason == f"rule:{rule_id}" or reason.startswith("kb:") for reason in result.reasons), (
+            text,
+            result.reasons,
+        )
+
+
+def test_seed_merge_adds_new_patterns_without_replacing_local_rows(tmp_path: Path):
+    runtime = tmp_path / "knowledge_base.json"
+    old_seed = {
+        "schema_version": 1,
+        "kb_version": "1.0.0",
+        "updated_at": "2026-12-29T00:00:00Z",
+        "patterns": [
+            {
+                "id": "cf-seed-powershell-encoded",
+                "status": "approved",
+                "category": "command_pattern",
+                "source": "seed",
+                "created_at": "2026-12-29T00:00:00Z",
+                "reviewed_at": "2026-12-29T00:00:00Z",
+                "reviewer": "seed",
+                "version": 1,
+                "variant_key": "command_pattern:powershell,encodedcommand",
+                "indicators": ["powershell", "encodedcommand"],
+                "match": {"type": "all_indicators", "indicators": ["powershell", "encodedcommand"]},
+                "excerpt": "powershell encoded-command flag",
+                "notes": "PowerShell combined with an encoded-command flag.",
+            },
+            {
+                "id": "cf-learned-keep-me",
+                "status": "pending",
+                "category": "page_wording",
+                "source": "learned",
+                "created_at": "2026-12-29T00:00:00Z",
+                "reviewed_at": None,
+                "reviewer": None,
+                "version": 1,
+                "variant_key": "page_wording:verification|cobalt-check widget",
+                "indicators": ["verification"],
+                "match": {"type": "any_phrase", "phrases": ["cobalt-check widget"]},
+                "excerpt": "cobalt-check widget",
+                "notes": "Learned locally.",
+            },
+        ],
+        "history": [{"kb_version": "1.0.0", "at": "2026-12-29T00:00:00Z", "change": "seed", "detail": "old"}],
+    }
+    runtime.write_text(json.dumps(old_seed), encoding="utf-8")
+    kb = ClickFixKnowledgeBase(runtime)
+    ids = {row["id"] for row in kb.list_patterns()}
+    assert "cf-learned-keep-me" in ids
+    assert "cf-seed-powershell-encoded" in ids
+    assert "cf-seed-lure-verify-paste" in ids
+    assert "cf-seed-lure-ai-impersonation" in ids
+    assert "cf-seed-mshta-script" in ids
+    pending = kb.list_patterns("pending")
+    assert any(row["id"] == "cf-learned-keep-me" and row["status"] == "pending" for row in pending)
+    history = kb.snapshot()["history"]
+    assert any(row.get("change") == "seed_merge" for row in history)
 
 
 def test_knowledge_base_is_matched_before_rules(tmp_path: Path):

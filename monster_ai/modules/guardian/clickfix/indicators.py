@@ -29,6 +29,7 @@ _DOWNLOAD_CRADLE = re.compile(
 )
 _MSHTA = re.compile(r"\bmshta(?:\.exe)?\b", re.IGNORECASE)
 _HTTP = re.compile(r"https?://", re.IGNORECASE)
+_MSHTA_SCRIPT = re.compile(r"\b(?:javascript|vbscript)\s*:", re.IGNORECASE)
 _CMD_C = re.compile(r"\bcmd(?:\.exe)?\s+/c\b", re.IGNORECASE)
 _BASE64 = re.compile(r"\b(?:base64|frombase64string|encodedcommand|-enc)\b", re.IGNORECASE)
 _HIDDEN = re.compile(
@@ -36,18 +37,51 @@ _HIDDEN = re.compile(
     r"windowstyle\s*=\s*hidden)",
     re.IGNORECASE,
 )
-_WIN_R = re.compile(r"\bwin(?:dows)?\s*\+\s*r\b", re.IGNORECASE)
+_WIN_R = re.compile(
+    r"\bwin(?:dows)?\s*\+\s*r\b|"
+    r"\bwindows key\b.{0,16}\br\b|"
+    r"(?:按下|按).{0,8}(?:win(?:dows)?\s*\+\s*r|windows\s*鍵\s*\+\s*r)",
+    re.IGNORECASE,
+)
+_WIN_X = re.compile(r"\bwin(?:dows)?\s*\+\s*x\b", re.IGNORECASE)
 _CTRL_V = re.compile(r"\b(?:ctrl|control)\s*\+\s*v\b", re.IGNORECASE)
+_PASTE = re.compile(r"\b(?:paste|pasting)\b|貼上|粘贴", re.IGNORECASE)
 _PASTE_RUN = re.compile(
     r"(?:paste|貼上|粘贴).{0,40}(?:run|執行|运行|對話框|对话框)|"
     r"(?:run|執行|运行).{0,40}(?:paste|貼上|粘贴)|"
     r"(?:press|按下|按).{0,20}(?:enter|回車|回车)",
     re.IGNORECASE,
 )
+_PASTE_INSTRUCTION = re.compile(
+    r"(?:paste|pasting|貼上|粘贴).{0,40}(?:command|指令|命令|copied|clipboard|"
+    r"powershell|pwsh|terminal|cmd|run dialog|執行|运行|address bar)|"
+    r"(?:command|指令|命令).{0,24}(?:paste|貼上|粘贴)",
+    re.IGNORECASE,
+)
+_PASTE_HOST = re.compile(
+    r"\b(?:powershell|pwsh|windows terminal|terminal|command prompt|cmd|"
+    r"run dialog|file explorer|address bar)\b|"
+    r"(?:執行對話框|执行对话框|終端|终端|命令提示字元|命令提示符)",
+    re.IGNORECASE,
+)
 _VERIFY_LURE = re.compile(
-    r"\b(?:captcha|verify(?:ing)? you are human|i(?:'| a)?m not a robot|"
-    r"human verification|security check|cloudflare)\b|"
-    r"(?:驗證|验证|人機|人机|我不是機器人|我不是机器人)",
+    r"\b(?:captcha|recaptcha|verify(?:ing)? you are human|prove you are human|"
+    r"i(?:'| a)?m not a robot|human verification|security check|cloudflare|"
+    r"click to verify|complete (?:the )?verification|"
+    r"verification (?:required|failed|needed)|verify (?:your )?identity|"
+    r"identity (?:check|verification)|unusual activity)\b|"
+    r"(?:驗證|验证|人機|人机|我不是機器人|我不是机器人|"
+    r"身份驗證|身份验证|驗證身份|验证身份|請驗證|请验证)",
+    re.IGNORECASE,
+)
+_AI_IMPERSONATION = re.compile(
+    r"\b(?:chatgpt|gpt-4o?|gpt-5|copilot|claude|gemini|grok)\b|"
+    r"\b(?:ai|artificial intelligence)\s+(?:assistant|chatbot|agent|voice|clone)\b|"
+    r"\b(?:deepfake|voice clone|video clone|ai[- ]generated voice)\b|"
+    r"\bthis is (?:chatgpt|copilot|claude|gemini|your (?:ceo|manager|boss))\b|"
+    r"(?:AI|人工智能)\s*(?:助手|助理|客服)|"
+    r"(?:假冒|冒充).{0,16}(?:AI|助手|經理|经理|老板|老闆)|"
+    r"(?:語音複製|语音克隆|深度偽造|深度伪造)",
     re.IGNORECASE,
 )
 _SCRIPT_HOST = re.compile(
@@ -89,6 +123,8 @@ def match_command_indicators(text: str) -> list[IndicatorHit]:
         hits.append(_hit("powershell_download", "command_pattern", ["powershell", "irm_or_iwr"]))
     if _MSHTA.search(blob) and has_http:
         hits.append(_hit("mshta_http", "command_pattern", ["mshta", "http"]))
+    if _MSHTA.search(blob) and _MSHTA_SCRIPT.search(blob):
+        hits.append(_hit("mshta_script", "command_pattern", ["mshta", "script_protocol"]))
     if _CMD_C.search(blob) and has_http:
         hits.append(_hit("cmd_http", "command_pattern", ["cmd_/c", "http"]))
     if has_ps and _BASE64.search(blob):
@@ -106,16 +142,25 @@ def match_lure_indicators(text: str) -> list[IndicatorHit]:
         return []
     hits: list[IndicatorHit] = []
     win_r = bool(_WIN_R.search(blob))
+    win_x = bool(_WIN_X.search(blob))
     ctrl_v = bool(_CTRL_V.search(blob))
+    paste_word = bool(_PASTE.search(blob))
     paste_run = bool(_PASTE_RUN.search(blob))
+    paste_instruction = bool(_PASTE_INSTRUCTION.search(blob))
+    paste_host = bool(_PASTE_HOST.search(blob))
     verify = bool(_VERIFY_LURE.search(blob))
+    ai_impersonation = bool(_AI_IMPERSONATION.search(blob))
+    paste_signal = ctrl_v or paste_run or paste_word
+    directed_paste = ctrl_v or paste_run or paste_instruction or (paste_word and paste_host)
 
-    if win_r and (ctrl_v or paste_run):
+    if win_r and paste_signal:
         hits.append(_hit("lure_win_r_paste", "page_wording", ["win+r", "paste"]))
-    elif verify and (win_r or ctrl_v or paste_run):
+    elif verify and (win_r or directed_paste):
         hits.append(_hit("lure_verify_paste", "page_wording", ["verification", "paste_or_run"]))
-    elif win_r and verify:
-        hits.append(_hit("lure_verify_win_r", "page_wording", ["verification", "win+r"], "suspicious"))
+    elif ai_impersonation and directed_paste:
+        hits.append(_hit("lure_ai_impersonation", "page_wording", ["ai_impersonation", "paste_or_run"]))
+    elif win_x and paste_signal and (verify or paste_host or ai_impersonation):
+        hits.append(_hit("lure_win_x_paste", "page_wording", ["win+x", "paste"]))
     return hits
 
 
@@ -170,13 +215,18 @@ def extract_feature_tokens(text: str) -> list[str]:
         ("download_cradle", _DOWNLOAD_CRADLE),
         ("mshta", _MSHTA),
         ("http", _HTTP),
+        ("script_protocol", _MSHTA_SCRIPT),
         ("cmd_/c", _CMD_C),
         ("base64", _BASE64),
         ("hidden_window", _HIDDEN),
         ("win+r", _WIN_R),
+        ("win+x", _WIN_X),
         ("ctrl+v", _CTRL_V),
+        ("paste", _PASTE),
         ("paste_or_run", _PASTE_RUN),
+        ("paste_instruction", _PASTE_INSTRUCTION),
         ("verification", _VERIFY_LURE),
+        ("ai_impersonation", _AI_IMPERSONATION),
         ("script_host", _SCRIPT_HOST),
     )
     for label, pattern in checks:
@@ -189,12 +239,15 @@ def extract_lure_phrases(text: str) -> list[str]:
     """Pull short verification or paste-and-run phrases for later review."""
     blob = normalize(text)
     phrases: list[str] = []
-    for match in _VERIFY_LURE.finditer(blob):
-        phrase = match.group(0).strip()
-        if phrase and phrase.casefold() not in {item.casefold() for item in phrases}:
-            phrases.append(phrase[:80])
+    for pattern in (_VERIFY_LURE, _AI_IMPERSONATION):
+        for match in pattern.finditer(blob):
+            phrase = match.group(0).strip()
+            if phrase and phrase.casefold() not in {item.casefold() for item in phrases}:
+                phrases.append(phrase[:80])
     if _WIN_R.search(blob) and "win+r" not in {item.casefold() for item in phrases}:
         phrases.append("Win+R")
+    if _WIN_X.search(blob) and "win+x" not in {item.casefold() for item in phrases}:
+        phrases.append("Win+X")
     if _CTRL_V.search(blob) and "ctrl+v" not in {item.casefold() for item in phrases}:
         phrases.append("Ctrl+V")
     return phrases[:8]

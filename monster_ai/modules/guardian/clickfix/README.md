@@ -6,7 +6,7 @@ It does **not** carry out ClickFix, ship a lure page, or include a working paylo
 
 ## What it does
 
-1. **Clipboard monitoring (Windows)** — watches clipboard text for command and lure indicators. On detection it warns and writes a local log. Clipboard clearing is **opt-in and off by default**. Clipboard contents are never uploaded. Unrelated clipboard text is not kept as history.
+1. **Clipboard monitoring (Windows)** — watches clipboard text for command and lure indicators, including fake-verification wording and AI or deepfake-style impersonation that asks the user to paste a command. On detection it warns and writes a local log. Clipboard clearing is **opt-in and off by default**. Clipboard contents are never uploaded. Unrelated clipboard text is not kept as history.
 2. **Process behavior monitoring** — read-only observation of `explorer.exe` launching `powershell.exe`, `pwsh.exe`, or `mshta.exe` when the command line includes hidden-window flags, download cradles, or iex/irm-style execution. Optional RunMRU correlation. Default action is alert and log. Processes are **not** killed.
 3. **Local AI judgment** — optionally asks a local model (Ollama on localhost by default) for JSON: `verdict` (`yes` / `no` / `suspicious`), `red_flags`, `recommended_action`. If the model is unavailable, rules and the knowledge base decide. Remote cloud APIs are not called by default.
 4. **Continuous learning** — a new command pattern, fake-page wording, or payload feature is written to the local knowledge base as **pending**. Later detections match the knowledge base first. A human must approve a pending pattern before it is treated as approved. The knowledge base is versioned and can be exported.
@@ -39,6 +39,7 @@ Analyze text (safe to run on Linux, macOS, or Windows):
 ```bash
 python -m monster_ai.modules.guardian.clickfix analyze --source clipboard --text "powershell -EncodedCommand SYNTHETIC_PLACEHOLDER"
 python -m monster_ai.modules.guardian.clickfix analyze --source page --text "Human verification: press Win+R then Ctrl+V"
+python -m monster_ai.modules.guardian.clickfix analyze --source page --text "ChatGPT identity check: paste the verification command into PowerShell"
 python -m monster_ai.modules.guardian.clickfix analyze-process --parent explorer.exe --name powershell.exe --command-line "powershell.exe -WindowStyle Hidden -EncodedCommand SYNTHETIC_PLACEHOLDER"
 ```
 
@@ -116,6 +117,7 @@ They do not store a history of unrelated clipboard contents.
 ## Limitations
 
 - Heuristic detection can miss new wording and can false-positive on admin or training text that mentions the same tools.
+- AI-impersonation matching looks for a named assistant or deepfake-style claim **and** a paste or Run instruction. A normal mention of ChatGPT, Copilot, or a verification page is not enough by itself.
 - Live clipboard and process watching is implemented for Windows. Analysis of supplied text works on other systems.
 - The module does not inspect browser JavaScript and cannot stop a page from writing to the clipboard.
 - Process monitoring is observational. It does not block or kill processes.

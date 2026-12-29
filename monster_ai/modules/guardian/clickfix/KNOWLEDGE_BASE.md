@@ -4,7 +4,7 @@ The runtime knowledge base is a local JSON file:
 
 `data/guardian/clickfix/knowledge_base.json`
 
-On first run it is copied from `monster_ai/modules/guardian/clickfix/seed_knowledge_base.json`. Nothing in this file is uploaded.
+On first run it is copied from `monster_ai/modules/guardian/clickfix/seed_knowledge_base.json`. Later seed ids that are missing from an existing runtime file are appended. Learned, approved, and rejected rows are left in place. Nothing in this file is uploaded.
 
 ## Top level
 
@@ -61,7 +61,7 @@ Rejected patterns are ignored during matching. Approved patterns are matched fir
 |-------|------|---------|
 | `kb_version` | string | Version after the change. |
 | `at` | string | UTC timestamp. |
-| `change` | string | `seed`, `learn_pending`, `approve`, or `reject`. |
+| `change` | string | `seed`, `seed_merge`, `learn_pending`, `approve`, or `reject`. |
 | `detail` | string | Pattern id or seed note. |
 
 ## Privacy

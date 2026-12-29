@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "kb_version": "1.0.0",
+  "kb_version": "1.1.0",
   "updated_at": "2026-12-29T00:00:00Z",
   "description": "Seed ClickFix indicators for local defensive matching. Entries store indicator names, not working payloads.",
   "patterns": [
@@ -123,6 +123,51 @@
       "match": {"type": "all_indicators", "indicators": ["hidden_window"]},
       "excerpt": "explorer launched a hidden script host",
       "notes": "explorer.exe launched powershell, pwsh, or mshta with a hidden-window flag."
+    },
+    {
+      "id": "cf-seed-lure-verify-paste",
+      "status": "approved",
+      "category": "page_wording",
+      "source": "seed",
+      "created_at": "2026-12-29T00:00:00Z",
+      "reviewed_at": "2026-12-29T00:00:00Z",
+      "reviewer": "seed",
+      "version": 1,
+      "variant_key": "page_wording:paste_or_run,verification",
+      "indicators": ["verification", "paste_or_run"],
+      "match": {"type": "all_indicators", "indicators": ["verification", "paste_or_run"], "alt_indicators": ["verification", "paste"]},
+      "excerpt": "fake verification plus paste instruction",
+      "notes": "Fake verification or identity-check wording combined with a paste or Run instruction."
+    },
+    {
+      "id": "cf-seed-lure-ai-impersonation",
+      "status": "approved",
+      "category": "page_wording",
+      "source": "seed",
+      "created_at": "2026-12-29T00:00:00Z",
+      "reviewed_at": "2026-12-29T00:00:00Z",
+      "reviewer": "seed",
+      "version": 1,
+      "variant_key": "page_wording:ai_impersonation,paste_or_run",
+      "indicators": ["ai_impersonation", "paste_or_run"],
+      "match": {"type": "all_indicators", "indicators": ["ai_impersonation", "paste_or_run"], "alt_indicators": ["ai_impersonation", "paste"]},
+      "excerpt": "AI impersonation plus paste instruction",
+      "notes": "AI assistant, chatbot, or deepfake-style impersonation combined with a paste-and-run instruction."
+    },
+    {
+      "id": "cf-seed-mshta-script",
+      "status": "approved",
+      "category": "command_pattern",
+      "source": "seed",
+      "created_at": "2026-12-29T00:00:00Z",
+      "reviewed_at": "2026-12-29T00:00:00Z",
+      "reviewer": "seed",
+      "version": 1,
+      "variant_key": "command_pattern:mshta,script_protocol",
+      "indicators": ["mshta", "script_protocol"],
+      "match": {"type": "all_indicators", "indicators": ["mshta", "script_protocol"]},
+      "excerpt": "mshta plus script protocol",
+      "notes": "mshta combined with a javascript or vbscript protocol indicator."
     }
   ],
   "history": [
@@ -131,6 +176,12 @@
       "at": "2026-12-29T00:00:00Z",
       "change": "seed",
       "detail": "Initial approved ClickFix indicator set"
+    },
+    {
+      "kb_version": "1.1.0",
+      "at": "2026-12-29T00:00:00Z",
+      "change": "seed",
+      "detail": "Added fake-verification, AI-impersonation, and mshta script-protocol indicators"
     }
   ]
 }
