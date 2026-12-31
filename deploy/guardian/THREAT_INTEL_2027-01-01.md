@@ -1,0 +1,1 @@
+$(cat /tmp/THREAT_INTEL_2027-01-01.md)
