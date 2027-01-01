@@ -209,6 +209,127 @@ def test_system_prompt_matches_fail_open_policy():
     assert "Call Guard" in GUARDIAN_BRAIN_SCAM_SYSTEM
 
 
+def test_hash_sender_fake_bank_upgrade_rebate_sms_is_blocked():
+    result = ScamFilter().evaluate(
+        "銀行系統升級，登入即可獲現金回贈幾百港幣",
+        channel="sms",
+        sender="#HSBC",
+    )
+    assert result.risk_level == "high"
+    assert result.action == "block"
+    assert "future:2g_sms:hash_sender_bank_lure" in result.reasons
+
+
+def test_fake_alipayhk_suspended_account_sms_is_blocked():
+    result = ScamFilter().evaluate(
+        "AlipayHK：因安全原因，你的帳戶已被暫停，請點擊連結核實身份",
+        channel="sms",
+    )
+    assert result.risk_level == "high"
+    assert result.action == "block"
+    assert "future:2g_sms:alipayhk_suspended" in result.reasons
+
+
+def test_targeted_personalized_phishing_lure_is_caught():
+    result = ScamFilter().evaluate(
+        "親愛的陳先生，根據你的帳戶紀錄，請點擊連結登入並核實身份",
+        channel="sms",
+    )
+    assert result.risk_level == "high"
+    assert result.action == "block"
+    assert "future:targeted_scam:personalized_lure" in result.reasons
+
+
+def test_signal_drop_to_2g_with_suspicious_sms_is_blocked():
+    result = ScamFilter().evaluate(
+        "電話訊號突然跌落2G，隨後收到銀行短訊要你登入領回贈",
+        channel="sms",
+    )
+    assert result.risk_level == "high"
+    assert result.action == "block"
+    assert "future:2g_sms:signal_drop" in result.reasons
+
+
+def test_benign_mentions_of_2g_bank_or_name_stay_allowed():
+    scam = ScamFilter()
+    samples = (
+        "我部電話而家係2G，上網好慢",
+        "銀行今日休息，聽日先去",
+        "陳先生，今晚一齊食飯",
+        "支付寶香港今日運作正常",
+        "#週末 行山團集合",
+    )
+    for phrase in samples:
+        result = scam.evaluate(phrase, channel="sms")
+        assert result.risk_level == "low", phrase
+        assert result.action == "allow", phrase
+
+
+def test_2g_receive_network_plus_verification_is_blocked():
+    scam = ScamFilter()
+    for network in ("2G", "GSM", "EDGE", "NETWORK_TYPE_EDGE"):
+        result = scam.evaluate("請驗證身份後再繼續", channel="sms", network_type=network)
+        assert result.risk_level == "high", network
+        assert result.action == "block", network
+        assert "future:2g_sms:receive_network" in result.reasons
+
+
+def test_2g_receive_network_alone_does_not_block_benign_text():
+    result = ScamFilter().evaluate("今晚一齊食飯", channel="sms", network_type="2G")
+    assert result.risk_level == "low"
+    assert result.action == "allow"
+    assert "receive_network:2g" not in result.reasons
+    assert "future:2g_sms:receive_network" not in result.reasons
+
+
+def test_2g_receive_network_raises_login_rebate_sms_without_hash_sender():
+    lure = "銀行系統升級，登入即可獲現金回贈幾百港幣"
+    on_2g = ScamFilter().evaluate(lure, channel="sms", sender="HSBC", network_type="2G")
+    assert on_2g.risk_level == "high"
+    assert on_2g.action == "block"
+    assert "future:2g_sms:receive_network" in on_2g.reasons
+
+    on_lte = ScamFilter().evaluate(lure, channel="sms", sender="HSBC", network_type="LTE")
+    assert on_lte.action != "block"
+
+
+def test_content_rules_still_work_when_network_type_is_omitted():
+    result = ScamFilter().evaluate(
+        "AlipayHK：因安全原因，你的帳戶已被暫停，請點擊連結核實身份",
+        channel="sms",
+    )
+    assert result.risk_level == "high"
+    assert result.action == "block"
+
+    ordinary = ScamFilter().evaluate("請驗證身份", channel="sms")
+    assert ordinary.risk_level == "medium"
+    assert ordinary.action == "warn"
+
+
+def test_future_rules_can_be_left_unplaced():
+    scam = ScamFilter(future_rules_enabled=False)
+    result = scam.evaluate(
+        "銀行系統升級，登入即可獲現金回贈幾百港幣",
+        channel="sms",
+        sender="#HSBC",
+        network_type="2G",
+    )
+    assert result.action != "block"
+    assert not any(reason.startswith("future:") for reason in result.reasons)
+
+
+def test_future_high_risk_log_keeps_reason_not_body(tmp_path):
+    logger = VulnerabilityLogger(tmp_path)
+    scam = ScamFilter(vulnerability_logger=logger)
+    body = "AlipayHK：因安全原因，你的帳戶已被暫停，請點擊連結核實身份"
+    result = scam.evaluate(body, channel="sms")
+    assert result.action == "block"
+    text = logger.log_path.read_text(encoding="utf-8")
+    assert "future:2g_sms:alipayhk_suspended" in text
+    assert "帳戶已被暫停" not in text
+    assert "body_stored: False" in text
+
+
 def _settings(tmp_path) -> Settings:
     settings = Settings()
     settings.modules.roleplay.characters_dir = str(tmp_path / "characters")
@@ -373,3 +494,29 @@ def test_brain_screen_endpoint(client):
         json={"text": "hello", "channel": "email"},
     )
     assert rejected.status_code == 400
+
+    hashed = client.post(
+        "/api/guardian/brain/screen",
+        json={
+            "text": "銀行系統升級，登入即可獲現金回贈幾百港幣",
+            "channel": "sms",
+            "sender": "#HSBC",
+        },
+    )
+    assert hashed.status_code == 200
+    assert hashed.json()["risk_level"] == "high"
+    assert hashed.json()["action"] == "block"
+
+    received = client.post(
+        "/api/guardian/brain/screen",
+        json={"text": "請驗證身份後再繼續", "channel": "sms", "network_type": "GSM"},
+    )
+    assert received.status_code == 200
+    assert received.json()["action"] == "block"
+
+    benign_2g = client.post(
+        "/api/guardian/brain/screen",
+        json={"text": "今晚一齊食飯", "channel": "sms", "network_type": "2G"},
+    )
+    assert benign_2g.status_code == 200
+    assert benign_2g.json()["action"] == "allow"

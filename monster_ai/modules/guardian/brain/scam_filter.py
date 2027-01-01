@@ -6,13 +6,38 @@ import re
 from dataclasses import dataclass, field
 
 from monster_ai.modules.guardian.brain.scam_rules import (
+    ACCOUNT_SUSPENDED_MARKERS,
+    ALIPAYHK_MARKERS,
+    BANK_UPGRADE_MARKERS,
+    CASH_REBATE_MARKERS,
     CHANNELS,
+    CLICK_LINK_MARKERS,
     EMERGENCY_NUMBERS,
+    FAKE_BASE_STATION_MARKERS,
+    FUTURE_RULES_VERSION,
+    HASH_SENDER_OFFICIAL_MARKERS,
     HIGH_RISK_KEYWORDS,
+    LOGIN_OR_VERIFY_MARKERS,
     MEDIUM_RISK_KEYWORDS,
+    RECEIVE_NETWORK_2G_TOKENS,
     RULES_VERSION,
+    SIGNAL_DROP_MARKERS,
+    SUSPICIOUS_SMS_MARKERS,
+    TARGETED_ACTION_MARKERS,
+    TARGETED_PERSONAL_MARKERS,
+    VERIFICATION_CONTENT_MARKERS,
 )
 from monster_ai.modules.guardian.brain.vulnerability_logger import VulnerabilityLogger
+
+# Match 2G as a radio generation, not as part of 2GB or similar.
+_TWO_G = re.compile(r"(?<![A-Za-z0-9])2G(?![A-Za-z0-9])", re.IGNORECASE)
+
+# Sender names that start with "#" mimic registered bank or official IDs.
+_HASH_SENDER = re.compile(
+    r"(?:^|[\s\[\(]|寄件者[:：]|發送者[:：]|发件人[:：]|From:\s*)"
+    r"#([A-Za-z0-9\u4e00-\u9fff][\w\u4e00-\u9fff.-]{0,24})",
+    re.IGNORECASE,
+)
 
 # Supporting signal only: HK numbers starting with 2, 3, or 58.
 _NUMBER = re.compile(
@@ -31,6 +56,10 @@ def _contains(text: str, keyword: str) -> bool:
         return True
     folded = keyword.casefold()
     return folded != keyword and folded in text.casefold()
+
+
+def _any_contains(text: str, markers: tuple[str, ...]) -> bool:
+    return any(_contains(text, marker) for marker in markers)
 
 
 def _digits(value: str | None) -> str:
@@ -110,6 +139,62 @@ def _behavior_reasons(text: str) -> list[str]:
     return reasons
 
 
+def _hash_sender(sender: str | None, text: str) -> bool:
+    if sender and sender.strip().startswith("#"):
+        return True
+    return bool(_HASH_SENDER.search(text or ""))
+
+
+def is_2g_receive_network(network_type: str | None) -> bool:
+    """True when the caller reports the message arrived on 2G, GSM, or EDGE."""
+    if not network_type or not str(network_type).strip():
+        return False
+    folded = str(network_type).strip().upper()
+    return any(token in folded for token in RECEIVE_NETWORK_2G_TOKENS)
+
+
+def _future_2g_reasons(text: str, *, sender: str | None) -> list[str]:
+    """Content rules for 2G / fake-base-station scam SMS. Text only."""
+    reasons: list[str] = []
+    hash_sender = _hash_sender(sender, text)
+    official = _any_contains(text, HASH_SENDER_OFFICIAL_MARKERS) or (
+        bool(sender) and _any_contains(sender, HASH_SENDER_OFFICIAL_MARKERS)
+    )
+    upgrade = _any_contains(text, BANK_UPGRADE_MARKERS)
+    rebate = _any_contains(text, CASH_REBATE_MARKERS)
+    login_or_verify = _any_contains(text, LOGIN_OR_VERIFY_MARKERS)
+    if hash_sender and official and (upgrade or rebate) and (login_or_verify or rebate):
+        reasons.append("future:2g_sms:hash_sender_bank_lure")
+    alipayhk = _any_contains(text, ALIPAYHK_MARKERS)
+    suspended = _any_contains(text, ACCOUNT_SUSPENDED_MARKERS)
+    click_or_verify = _any_contains(text, CLICK_LINK_MARKERS) or login_or_verify
+    if alipayhk and suspended and click_or_verify:
+        reasons.append("future:2g_sms:alipayhk_suspended")
+    fake_station = _any_contains(text, FAKE_BASE_STATION_MARKERS)
+    signal_drop = _any_contains(text, SIGNAL_DROP_MARKERS) or (
+        bool(_TWO_G.search(text)) and _any_contains(text, ("突然", "訊號", "信号", "網絡", "网络"))
+    )
+    suspicious_sms = _any_contains(text, SUSPICIOUS_SMS_MARKERS)
+    if fake_station and suspicious_sms:
+        reasons.append("future:2g_sms:fake_base_station")
+    if signal_drop and suspicious_sms:
+        reasons.append("future:2g_sms:signal_drop")
+    return reasons
+
+
+def _future_targeted_reasons(text: str) -> list[str]:
+    """Personalized lure plus a click, login, or credential request."""
+    personal = _any_contains(text, TARGETED_PERSONAL_MARKERS)
+    action = _any_contains(text, TARGETED_ACTION_MARKERS)
+    if personal and action:
+        return ["future:targeted_scam:personalized_lure"]
+    return []
+
+
+def _verification_or_account_content(text: str) -> bool:
+    return _any_contains(text, VERIFICATION_CONTENT_MARKERS)
+
+
 @dataclass
 class ScamAssessment:
     risk_level: str
@@ -124,14 +209,21 @@ class ScamAssessment:
             "action": self.action,
             "channel": self.channel,
             "rules_version": RULES_VERSION,
+            "future_rules_version": FUTURE_RULES_VERSION,
         }
 
 
 class ScamFilter:
     """Score one call, SMS, or message. Number prefixes never decide high alone."""
 
-    def __init__(self, vulnerability_logger: VulnerabilityLogger | None = None) -> None:
+    def __init__(
+        self,
+        vulnerability_logger: VulnerabilityLogger | None = None,
+        *,
+        future_rules_enabled: bool = True,
+    ) -> None:
         self.vulnerability_logger = vulnerability_logger
+        self.future_rules_enabled = future_rules_enabled
 
     def evaluate(
         self,
@@ -140,6 +232,8 @@ class ScamFilter:
         channel: str,
         known_contact: bool = False,
         number: str | None = None,
+        sender: str | None = None,
+        network_type: str | None = None,
     ) -> ScamAssessment:
         if channel not in CHANNELS:
             raise ValueError(f"unsupported channel: {channel}")
@@ -165,6 +259,27 @@ class ScamFilter:
         if any(reason.startswith("behavior:") for reason in reasons):
             high_hit = True
 
+        received_on_2g = is_2g_receive_network(network_type)
+        if self.future_rules_enabled:
+            for reason in _future_2g_reasons(blob, sender=sender):
+                if reason not in reasons:
+                    reasons.append(reason)
+            for reason in _future_targeted_reasons(blob):
+                if reason not in reasons:
+                    reasons.append(reason)
+            if any(reason.startswith("future:") for reason in reasons):
+                high_hit = True
+            # Caller-supplied receive network is a supporting signal only.
+            # 2G / GSM / EDGE plus verification or scam content raises the
+            # verdict. The flag alone, with ordinary text, does not block.
+            verification_or_scam = high_hit or _verification_or_account_content(blob)
+            if received_on_2g and verification_or_scam:
+                if "future:2g_sms:receive_network" not in reasons:
+                    reasons.append("future:2g_sms:receive_network")
+                high_hit = True
+            elif received_on_2g:
+                reasons.append("receive_network:2g")
+
         for prefix in _number_prefixes(blob):
             label = f"number_prefix:{prefix}"
             if label not in reasons:
@@ -184,8 +299,13 @@ class ScamFilter:
 
         # A 2/3/58 number is not a verdict. Drop the supporting tag when nothing
         # else fired so ordinary local numbers stay a clean low result.
+        # A 2G receive flag with benign text is likewise not a verdict.
         if level == "low":
-            reasons = [reason for reason in reasons if not reason.startswith("number_prefix:")]
+            reasons = [
+                reason
+                for reason in reasons
+                if not reason.startswith("number_prefix:") and reason != "receive_network:2g"
+            ]
 
         emergency = is_emergency_number(number)
         if known_contact or emergency:
